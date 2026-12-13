@@ -69,13 +69,16 @@ function render(){
  $("safe").classList.toggle("hidden",!project.safe);
  $("guide-source").hidden=!guide.source;
  video.style.transform="translate("+project.x+"%, "+project.y+"%) scale("+(project.scale/100)+")";
- $("clipname").textContent=project.media?.name||"Geen media";
+ $("clipname").textContent=url?project.media?.name:(project.gif?.media.name??project.media?.name??"Geen media");
  $("clip").textContent=project.media?clipLabel(project.media.name):"Video-track · importeer een opname";
  $("clip").classList.toggle("empty",!project.media);
  video.playbackRate=project.speed;
  const clips=sourceClips(project,video.duration);
- const length=clips.reduce((total,{start,end})=>total+end-start,0)/project.speed;
- $("duration").textContent=clips.length?trimTime(length)+" montage":"00:00";
+ const {duration,standalone}=positionGIF(clips);
+ $("duration").textContent=duration?trimTime(duration)+(standalone?" GIF":" montage"):"00:00";
+ for(const id of ["track","trim-start","trim-end","split","remove-clip","trim-reset"])$(id).hidden=standalone;
+ $("video-track-label").hidden=standalone;
+ $("gif-track-label").textContent=standalone?"Track 1 · GIF":"Track 2 · GIF";
  renderTrim(clips);
  renderGIF(clips);
 }
@@ -106,7 +109,6 @@ function setMedia({name,size,type},sourceURL){
  video.style.display="block";
  $("placeholder").hidden=true;
  project.media={name,size,type};
- $("scrubber").disabled=false;
  notify("Media geïmporteerd");
  render();
 }
@@ -242,29 +244,38 @@ function showPlaybackState(playing){
  $("play").textContent=playing?"Ⅱ":"▶";
  $("play").setAttribute("aria-label",playing?"Pauzeren":"Afspelen");
 }
-function resetGIFPreview(){
+function pauseGIFPreview(){
  cancelAnimationFrame(gifPreviewRequest);
  gifPreviewRequest=0;
  gifPreviewStart=null;
+}
+function resetGIFPreview(){
+ pauseGIFPreview();
  gifPreviewTime=0;
 }
+function pauseTimeline(){
+ if(gifPreviewStart!==null){
+  pauseGIFPreview();
+  showPlaybackState(false);
+ }
+ video.pause();
+}
 function gifPreviewFrame(now){
- if(gifPreviewStart===null)return;
- gifPreviewTime=Math.max(0,(now-gifPreviewStart)/1000);
+ const {standalone,duration}=positionGIF();
+ if(gifPreviewStart===null||!standalone)return;
+ gifPreviewTime=(Math.max(0,now-gifPreviewStart)/1000)%duration;
  drawGIF();
  gifPreviewRequest=requestAnimationFrame(gifPreviewFrame);
 }
 $("play").addEventListener("click",()=>{
  const clips=sourceClips(project,video.duration);
  if(!url||!clips.length){
-  if(!linkedGIF())return;
-  if(gifPreviewStart!==null){
-   cancelAnimationFrame(gifPreviewRequest);
-   gifPreviewRequest=0;
-   gifPreviewStart=null;
-   showPlaybackState(false);
-   return;
-  }
+  const {standalone,duration}=positionGIF(clips);
+  if(!standalone)return;
+  if(gifPreviewStart!==null){pauseTimeline();drawGIF(clips);return}
+  selectedGIFKey=null;
+  if(gifPreviewTime>=duration)gifPreviewTime=0;
+  renderGIF(clips);
   gifPreviewStart=performance.now()-gifPreviewTime*1000;
   showPlaybackState(true);
   gifPreviewRequest=requestAnimationFrame(gifPreviewFrame);
@@ -333,8 +344,21 @@ videoLayer.addEventListener("timeupdate",()=>{
 },true);
 videoLayer.addEventListener("seeking",updateClock,true);
 videoLayer.addEventListener("seeked",updateClock,true);
-$("scrubber").addEventListener("input",e=>{if(Number.isFinite(video.duration))video.currentTime=Number(e.target.value)/100*video.duration});
-for(const [id,delta] of [["back",-5],["forward",5]])$(id).addEventListener("click",()=>{if(Number.isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta))});
+$("scrubber").addEventListener("input",e=>{
+ const fraction=Number(e.target.value)/100;
+ selectedGIFKey=null;
+ const position=positionGIF();
+ if(position.standalone)seekGIFTimeline(fraction*position.duration);
+ else if(Number.isFinite(video.duration)){
+  video.currentTime=fraction*video.duration;
+  renderGIF();
+ }
+});
+for(const [id,delta] of [["back",-5],["forward",5]])$(id).addEventListener("click",()=>{
+ const position=positionGIF();
+ if(position.standalone)seekGIFTimeline(position.current+delta);
+ else if(Number.isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta));
+});
 $("save").addEventListener("click",()=>{
  const blob=new Blob([JSON.stringify(project,null,2)],{type:"application/json"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="videolab-project.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -382,7 +406,7 @@ function setGIF(source){
  undoStack.length=0;
  selectedGIFKey=null;
  render();
- notify("GIF gekoppeld: "+name+(positionGIF().duration?"":" · druk op ▶ om af te spelen"));
+ notify("GIF gekoppeld: "+name+(positionGIF().standalone?" · druk op ▶ of kies een plek op de tijdlijn":""));
 }
 async function openGIF(){
  if(!desktop){$("gif-file").click();return}
@@ -439,10 +463,30 @@ $("gif-remove").addEventListener("click",()=>{
 });
 
 function positionGIF(clips=sourceClips(project,video.duration)){
- const duration=clips.reduce((n,clip)=>n+clip.end-clip.start,0)/project.speed;
- const current=montageTime(clips,video.currentTime,project.speed);
- return {duration,current:Math.min(current,duration)};
+ const videoDuration=clips.reduce((n,clip)=>n+clip.end-clip.start,0)/project.speed;
+ if(videoDuration){
+  const current=montageTime(clips,video.currentTime,project.speed);
+  return {duration:videoDuration,current:Math.min(current,videoDuration),standalone:false};
+ }
+ const duration=linkedGIF()?gifSource.frameEnds.at(-1):0;
+ return {duration,current:Math.min(gifPreviewTime,duration),standalone:duration>0};
 }
+function seekGIFTimeline(time,selection=null){
+ const clips=sourceClips(project,video.duration);
+ const {duration,standalone}=positionGIF(clips);
+ if(!duration)return;
+ pauseTimeline();
+ selectedGIFKey=selection;
+ if(standalone)gifPreviewTime=Math.max(0,Math.min(time,duration));
+ else video.currentTime=sourceTimeAtMontage(clips,time,project.speed);
+ renderGIF(clips);
+}
+$("gif-markers").addEventListener("click",event=>{
+ if(busy||event.target.closest(".gif-marker"))return;
+ const {duration}=positionGIF();
+ const rect=event.currentTarget.getBoundingClientRect();
+ if(duration&&rect.width)seekGIFTimeline(Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width))*duration);
+});
 function keyAt(time){
  if(!project.gif)return null;
  return project.gif.keyframes.find(k=>Math.abs(k.time-time)<0.001)??null;
@@ -454,24 +498,24 @@ function activeGIFKey(current){
 }
 function drawGIF(clips){
  if(!project.gif)return;
- const {current,duration}=positionGIF(clips);
+ const {current,duration,standalone}=positionGIF(clips);
  $("gif-add-key").disabled=busy||!duration||(!keyAt(current)&&project.gif.keyframes.length>=maxGIFKeyframes);
  const transform=gifTransformAt(project.gif,current);
- $("gif-time").textContent=trimTime(current)+" montage";
+ $("gif-time").textContent=duration?trimTime(current)+(standalone?" / "+trimTime(duration):" montage"):"Koppel een GIF of video";
  const frame=$("gif-frame");
  if(linkedGIF()){
-  const frameTime=duration?current:gifPreviewTime;
+  const frameTime=standalone?Math.min(current,Math.max(0,duration-0.00001)):current;
   const index=gifFrameAt(gifSource.frameEnds,frameTime);
-  if(!duration){
-   const loopDuration=gifSource.frameEnds.at(-1);
-   $("clock").textContent=timecode(frameTime%loopDuration)+" / "+timecode(loopDuration);
+  if(standalone){
+   $("clock").textContent=trimTime(current)+" / "+trimTime(duration);
+   $("scrubber").value=current/duration*100;
   }
   const next=gifSource.frames?.[index]??(gifSource.url+(index+1));
   if(gifFrameURL!==next){gifFrameURL=next;frame.src=next}
   frame.style.transform="translate("+transform.x+"%, "+transform.y+"%) scale("+(transform.scale/100)+")";
  }
  if(!gifField){
-  const values=video.paused?(activeGIFKey(current)??transform):transform;
+  const values=video.paused&&gifPreviewStart===null?(activeGIFKey(current)??transform):transform;
   for(const name of gifFields){
    $("gif-"+name).value=values[name];
    $("gif-"+name+"-value").textContent=Math.round(values[name])+"%";
@@ -479,7 +523,7 @@ function drawGIF(clips){
  }
  const key=activeGIFKey(current);
  $("gif-remove-key").disabled=busy||!key;
- $("gif-key-time-label").hidden=!key||!video.paused;
+ $("gif-key-time-label").hidden=!key||!video.paused||gifPreviewStart!==null;
  const keyTime=$("gif-key-time");
  keyTime.disabled=busy;
  if(key&&document.activeElement!==keyTime)keyTime.value=key.time;
@@ -491,12 +535,15 @@ function renderGIF(clips=sourceClips(project,video.duration)){
  $("placeholder").hidden=!!url||connected;
  $("gif-timeline").hidden=$("gif-controls").hidden=!layer;
  if(!connected)resetGIFPreview();
- if(!url||!clips.length)showPlaybackState(gifPreviewStart!==null);
- if(!layer){
-  if(!url)$("clock").textContent="00:00 / 00:00";
-  return;
+ const {current,duration,standalone}=positionGIF(clips);
+ const hasVideo=!!url&&clips.length>0;
+ $("scrubber").disabled=busy||(!hasVideo&&!standalone);
+ if(!hasVideo)showPlaybackState(gifPreviewStart!==null);
+ if(!duration){
+  $("clock").textContent="00:00 / 00:00";
+  $("scrubber").value=0;
  }
- const {current,duration}=positionGIF(clips);
+ if(!layer)return;
  $("gif-name").textContent=(connected?"":"Niet gekoppeld: ")+layer.media.name;
  for(const id of ["gif-replace","gif-remove",...gifFields.map(n=>"gif-"+n)])$(id).disabled=busy;
  $("gif-add-key").disabled=busy||!duration||(!keyAt(current)&&layer.keyframes.length>=maxGIFKeyframes);
@@ -510,10 +557,7 @@ function renderGIF(clips=sourceClips(project,video.duration)){
   button.style.left=(duration?Math.min(1,k.time/duration)*100:0)+"%";
   button.disabled=busy;
   button.addEventListener("click",()=>{
-   selectedGIFKey=k.time;
-   video.pause();
-   if(duration)video.currentTime=sourceTimeAtMontage(clips,k.time,project.speed);
-   renderGIF();
+   seekGIFTimeline(k.time,k.time);
   });
   return button;
  }));
@@ -533,9 +577,9 @@ function addGIFKey(time,values){
  return true;
 }
 $("gif-add-key").addEventListener("click",()=>{
- const {current}=positionGIF();
- if(!project.gif)return;
- video.pause();
+ const {current,duration}=positionGIF();
+ if(!project.gif||!duration)return;
+ pauseTimeline();
  remember();
  addGIFKey(current,gifTransformAt(project.gif,current));
  render();
@@ -544,8 +588,9 @@ $("gif-key-time").addEventListener("change",event=>{
  const key=activeGIFKey(positionGIF().current);
  if(!key)return;
  const time=Math.round(event.currentTarget.valueAsNumber*1000)/1000;
- const {duration}=positionGIF();
- if(!Number.isFinite(time)||time<0||time>86400||project.gif.keyframes.some(k=>k!==key&&Math.abs(k.time-time)<0.001)){
+ const {duration,standalone}=positionGIF();
+ const maxTime=standalone?Math.round(duration*1000)/1000:86400;
+ if(!Number.isFinite(time)||time<0||time>maxTime||project.gif.keyframes.some(k=>k!==key&&Math.abs(k.time-time)<0.001)){
   event.currentTarget.value=key.time;
   notify("Kies een geldige, vrije keyframetijd");
   return;
@@ -554,8 +599,8 @@ $("gif-key-time").addEventListener("change",event=>{
  remember();
  key.time=time;
  project.gif.keyframes.sort((a,b)=>a.time-b.time);
- selectedGIFKey=time;
- if(duration)video.currentTime=sourceTimeAtMontage(sourceClips(project,video.duration),time,project.speed);
+ if(duration)seekGIFTimeline(time,time);
+ else selectedGIFKey=time;
  render();
 });
 $("gif-remove-key").addEventListener("click",()=>{
@@ -576,7 +621,7 @@ for(const name of gifFields){
   const {current}=positionGIF();
   const layer=project.gif;
   if(layer.keyframes.length>=maxGIFKeyframes&&!activeGIFKey(current)){notify("Maximaal 64 GIF-keyframes");renderGIF();return}
-  if(!gifField){remember();gifField=name;video.pause()}
+  if(!gifField){remember();gifField=name;pauseTimeline()}
   if(layer.keyframes.length){
    const key=activeGIFKey(current);
    if(key)key[name]=value;
@@ -593,7 +638,6 @@ function clearSelectedGIFKey(){
  renderGIF();
 }
 videoLayer.addEventListener("play",clearSelectedGIFKey,true);
-$("scrubber").addEventListener("input",clearSelectedGIFKey);
 for(const id of ["back","forward","track","trim-start","trim-end","trim-reset","remove-clip","split","speed"]){
  $(id).addEventListener("click",clearSelectedGIFKey,true);
 }
