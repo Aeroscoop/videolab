@@ -647,16 +647,12 @@ function drawGIF(clips){
   }
  }
  const key=activeGIFKey(current);
- $("gif-remove-key").disabled=busy||!key;
- $("gif-copy-key").disabled=busy||!duration||!key||!video.paused||gifPreviewStart!==null;
- $("gif-paste-key").disabled=busy||!duration||!copiedGIFTransform||(!keyAt(current)&&project.gif.keyframes.length>=maxGIFKeyframes);
  $("gif-prev-key").disabled=busy||!duration||!neighboringGIFKey(-1,current,duration);
  $("gif-next-key").disabled=busy||!duration||!neighboringGIFKey(1,current,duration);
  const canEditKey=!busy&&!!key&&video.paused&&gifPreviewStart===null;
- const keyTime=$("gif-key-time"),ease=$("gif-ease");
- keyTime.disabled=ease.disabled=!canEditKey;
+ const ease=$("gif-ease");
+ ease.disabled=!canEditKey;
  if(document.activeElement!==ease)ease.value=canEditKey&&key.ease!=="linear"?(key.ease??""):"";
- if(document.activeElement!==keyTime)keyTime.value=canEditKey?key.time:"";
 }
 function renderGIF(clips=sourceClips(project,video.duration)){
  const layer=project.gif;
@@ -707,26 +703,30 @@ function addGIFKey(time,values){
  selectedGIFKey=prev?.time??rounded;
  return true;
 }
-$("gif-copy-key").addEventListener("click",()=>{
- const {current}=positionGIF();
- const key=activeGIFKey(current);
- if(!key)return;
- copiedGIFTransform={...Object.fromEntries(gifFields.map(name=>[name,key[name]])),ease:key.ease??""};
- drawGIF();
- notify("Keyframe gekopieerd. Verplaats de afspeelkop en kies Plak hier.");
-});
-$("gif-paste-key").addEventListener("click",()=>{
+function copyGIFKey(){
  const {current,duration}=positionGIF();
- if(!copiedGIFTransform||!project.gif||!duration)return;
+ const key=activeGIFKey(current);
+ if(!duration||!key||!video.paused||gifPreviewStart!==null)return false;
+ copiedGIFTransform={...Object.fromEntries(gifFields.map(name=>[name,key[name]])),ease:key.ease??""};
+ notify("Keyframe gekopieerd. Plak het op de afspeelkop.");
+ return true;
+}
+function pasteGIFKey(){
+ const {current,duration}=positionGIF();
+ if(!copiedGIFTransform||!project.gif||!duration)return false;
  const time=Math.round(Math.min(current,86400)*1000)/1000;
  const replaced=!!keyAt(time);
- if(!replaced&&project.gif.keyframes.length>=maxGIFKeyframes)return;
+ if(!replaced&&project.gif.keyframes.length>=maxGIFKeyframes){
+  notify("Maximaal 64 GIF-keyframes");
+  return true;
+ }
  pauseTimeline();
  remember();
  addGIFKey(time,copiedGIFTransform);
  render();
  notify(replaced?"Keyframe op de afspeelkop vervangen":"Keyframe geplakt op "+time.toFixed(3)+" s");
-});
+ return true;
+}
 $("gif-add-key").addEventListener("click",()=>{
  const {current,duration}=positionGIF();
  if(!project.gif||!duration)return;
@@ -753,10 +753,6 @@ function moveGIFKey(key,value){
  render();
  return true;
 }
-$("gif-key-time").addEventListener("change",event=>{
- const key=activeGIFKey(positionGIF().current);
- if(key&&!moveGIFKey(key,event.currentTarget.valueAsNumber))event.currentTarget.value=key.time;
-});
 $("gif-ease").addEventListener("change",event=>{
  const key=activeGIFKey(positionGIF().current);
  if(busy||!key)return;
@@ -766,15 +762,27 @@ $("gif-ease").addEventListener("change",event=>{
  else delete key.ease;
  render();
 });
-$("gif-remove-key").addEventListener("click",()=>{
- const key=activeGIFKey(positionGIF().current);
- if(!key)return;
+function deleteGIFKey(){
+ const {current,duration}=positionGIF();
+ const key=activeGIFKey(current);
+ if(!duration||!key||!video.paused||gifPreviewStart!==null)return false;
  remember();
  const layer=project.gif;
  layer.keyframes=layer.keyframes.filter(k=>k!==key);
  if(!layer.keyframes.length)for(const name of gifFields)layer[name]=key[name];
  selectedGIFKey=null;
  render();
+ notify("Keyframe verwijderd");
+ return true;
+}
+window.addEventListener("keydown",event=>{
+ if(event.defaultPrevented||event.isComposing||busy||!project.gif||event.altKey||event.shiftKey)return;
+ const focus=document.activeElement;
+ if(focus?.matches("input:not([type=range]), textarea, select")||focus?.isContentEditable||focus?.closest("dialog[open]"))return;
+ const key=event.key.toLowerCase(), mod=event.ctrlKey||event.metaKey;
+ const action=mod?(key==="c"&&window.getSelection()?.isCollapsed!==false?copyGIFKey:key==="v"?pasteGIFKey:null)
+  :key==="delete"?deleteGIFKey:null;
+ if(action&&!event.repeat&&action())event.preventDefault();
 });
 for(const name of gifFields){
  const field=$("gif-"+name);

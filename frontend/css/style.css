@@ -45,7 +45,6 @@
 .gif-marker[aria-pressed="true"]{background:#a5c5af;color:#07180f}
 @media(max-width:850px){.workspace:has(#gif-timeline:not([hidden])){grid-template-rows:480px auto auto}}
 
-#gif-key-time{width:7em;margin-left:4px}
 
 #gif-markers{cursor:crosshair}
 .gif-marker:not(:disabled){cursor:grab;touch-action:none}
@@ -60,6 +59,6 @@
 #new-project-confirm p{margin:0 0 16px;line-height:1.5}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .gif-key-controls label{display:flex;align-items:center;gap:6px;white-space:nowrap}
-.gif-key-controls button,.gif-key-controls select,.gif-key-controls input{height:30px}
+.gif-key-controls button,.gif-key-controls select{height:30px}
 #gif-ease{width:12.5rem;padding:4px 6px}
-.gif-key-controls select:disabled,.gif-key-controls input:disabled{opacity:.45}
+.gif-key-controls select:disabled{opacity:.45}
