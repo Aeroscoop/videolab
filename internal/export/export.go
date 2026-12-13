@@ -30,19 +30,22 @@ var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // Options describes one export. Zero Format means "4:5".
 type Options struct {
-	Input       string
-	Output      string
-	Format      string   // "4:5", "9:16", "16:9", "1:1"
-	Background  string   // "#rrggbb"
-	Scale       float64  // percent, 20..130 (as in project.js)
-	X, Y        float64  // percent of canvas, -100..100
-	TrimStart   float64  // seconds from the start of the source
-	TrimEnd     *float64 // nil includes the rest of the source
-	Clips       []Clip   // when set, supersedes single-clip trim
-	Speed       float64  // zero defaults to normal playback
-	NoOverwrite bool     // publish only if no destination exists
-	FFmpeg      string   // optional path, default "ffmpeg"
-	FFprobe     string   // optional path, default "ffprobe"
+	GIF          *GIFLayer
+	GIFInput     string
+	Input        string
+	Output       string
+	Format       string   // "4:5", "9:16", "16:9", "1:1"
+	Background   string   // "#rrggbb"
+	Scale        float64  // percent, 20..130 (as in project.js)
+	X, Y         float64  // percent of canvas, -100..100
+	TrimStart    float64  // seconds from the start of the source
+	TrimEnd      *float64 // nil includes the rest of the source
+	Clips        []Clip   // when set, supersedes single-clip trim
+	Speed        float64  // zero defaults to normal playback
+	NoOverwrite  bool     // publish only if no destination exists
+	FFmpeg       string   // optional path, default "ffmpeg"
+	FFprobe      string   // optional path, default "ffprobe"
+	renderForGIF bool
 }
 
 // Info is what the export learned about the source.
@@ -70,6 +73,9 @@ func (o Options) ValidateLayout() error {
 	if o.Scale < 20 || o.Scale > 130 || o.X < -100 || o.X > 100 || o.Y < -100 || o.Y > 100 {
 		return errors.New("ongeldige schaal of positie")
 	}
+	if err := o.GIF.validate(); err != nil {
+		return err
+	}
 	return o.validateTimeline()
 }
 
@@ -86,11 +92,21 @@ func (o *Options) normalize() error {
 	if len(o.Clips) > 0 {
 		o.TrimStart, o.TrimEnd = 0, nil
 	}
-	if o.Input == "" || o.Output == "" {
+	if (o.Input == "" && o.GIF == nil) || o.Output == "" {
 		return errors.New("invoer en uitvoer zijn verplicht")
 	}
-	if filepath.Clean(o.Input) == filepath.Clean(o.Output) {
+	if o.Input == "" {
+		// The standalone timeline is one GIF loop at normal speed.
+		o.TrimStart, o.TrimEnd, o.Clips, o.Speed = 0, nil, nil, 1
+	}
+	if o.Input != "" && filepath.Clean(o.Input) == filepath.Clean(o.Output) {
 		return errors.New("uitvoer mag niet gelijk zijn aan invoer")
+	}
+	if (o.GIF == nil) != (o.GIFInput == "") {
+		return errors.New("koppel het GIF-bestand opnieuw")
+	}
+	if o.GIFInput != "" && filepath.Clean(o.GIFInput) == filepath.Clean(o.Output) {
+		return errors.New("uitvoer mag niet gelijk zijn aan de GIF")
 	}
 	if o.FFmpeg == "" {
 		o.FFmpeg = "ffmpeg"
@@ -118,6 +134,10 @@ func FilterGraph(o Options, fps float64) (string, error) {
 
 func layoutGraph(o Options, fps float64, input string) string {
 	W, H := canvases[o.Format][0], canvases[o.Format][1]
+	bg := "0x" + strings.TrimPrefix(o.Background, "#")
+	if o.Input == "" {
+		return fmt.Sprintf("color=c=%s:s=%dx%d:r=%s[base];", bg, W, H, f(fps)) + o.gifGraph(fps, "[0:v:0]")
+	}
 	s := o.Scale / 100
 	// Fit inside the canvas (like object-fit: contain), then apply the scale.
 	// Dimensions are forced even for yuv420p. Commas are escaped for ffmpeg.
@@ -125,13 +145,20 @@ func layoutGraph(o Options, fps float64, input string) string {
 		W, H, f(s), W, H, f(s))
 	ox := fmt.Sprintf("(main_w-overlay_w)/2+main_w*%s/100", f(o.X))
 	oy := fmt.Sprintf("(main_h-overlay_h)/2+main_h*%s/100", f(o.Y))
-	bg := "0x" + strings.TrimPrefix(o.Background, "#")
 	timing := ""
 	if o.Speed != 1 {
 		timing = "setpts=(PTS-STARTPTS)/" + f(o.Speed) + ","
 	}
-	return fmt.Sprintf("color=c=%s:s=%dx%d:r=%s[bg];%s%ssetsar=1,%s[v];[bg][v]overlay=x='%s':y='%s':shortest=1:eof_action=endall,format=yuv420p[out]",
-		bg, W, H, f(fps), input, timing, scale, ox, oy)
+	output := "[out]"
+	if o.GIF != nil {
+		output = "[base]"
+	}
+	graph := fmt.Sprintf("color=c=%s:s=%dx%d:r=%s[bg];%s%ssetsar=1,%s[v];[bg][v]overlay=x='%s':y='%s':shortest=1:eof_action=endall,format=yuv420p%s",
+		bg, W, H, f(fps), input, timing, scale, ox, oy, output)
+	if o.GIF != nil {
+		graph += ";" + o.gifGraph(fps, "[1:v:0]")
+	}
+	return graph
 }
 
 func f(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
@@ -203,6 +230,15 @@ func Args(o Options, info Info, tmpOut string) ([]string, error) {
 	if err := o.normalize(); err != nil {
 		return nil, err
 	}
+	if o.Input == "" {
+		if !finite(info.Duration) || info.Duration <= 0 {
+			return nil, errors.New("ongeldige GIF-duur")
+		}
+		info.HasAudio = false
+	}
+	if o.renderForGIF {
+		info.HasAudio = false
+	}
 	audio := "0:a:0"
 	graph := layoutGraph(o, info.FPS, "[0:v:0]")
 	if len(o.Clips) > 0 {
@@ -220,9 +256,22 @@ func Args(o Options, info Info, tmpOut string) ([]string, error) {
 	if o.TrimStart > 0 {
 		args = append(args, "-ss", f(o.TrimStart))
 	}
-	args = append(args, "-protocol_whitelist", "file,pipe", "-i", o.Input)
-	if o.TrimEnd != nil {
+	if o.Input != "" {
+		args = append(args, "-protocol_whitelist", "file,pipe", "-i", o.Input)
+	}
+	if o.GIF != nil {
+		args = append(args, "-stream_loop", "-1", "-f", "gif", "-ignore_loop", "1", "-protocol_whitelist", "file,pipe", "-i", o.GIFInput, "-filter_complex_threads", "1")
+	}
+	if o.Input == "" {
+		args = append(args, "-t", f(info.Duration))
+	} else if o.TrimEnd != nil {
 		args = append(args, "-t", f((*o.TrimEnd-o.TrimStart)/o.Speed))
+	}
+	if o.renderForGIF {
+		w, h, _ := Canvas(o.Format)
+		longest := max(w, h)
+		graph += fmt.Sprintf(";[out]fps=15,scale=%d:%d:flags=lanczos[gifrender]", w*640/longest, h*640/longest)
+		return append(args, "-filter_complex", graph, "-map", "[gifrender]", "-an", "-c:v", "ffv1", "-f", "matroska", tmpOut), nil
 	}
 	args = append(args, "-filter_complex", graph, "-map", "[out]")
 	if info.HasAudio {
@@ -241,12 +290,17 @@ func Args(o Options, info Info, tmpOut string) ([]string, error) {
 // Export renders the clip. It writes to a temporary file next to Output and
 // renames it on success, so a failed export never leaves a broken Output.
 func Export(ctx context.Context, o Options) (Info, error) {
+	return render(ctx, o, false, false)
+}
+
+// ExportGIF renders the same edited canvas as MP4, silently and with optional infinite looping.
+func ExportGIF(ctx context.Context, o Options, loop bool) (Info, error) {
+	return render(ctx, o, true, loop)
+}
+
+func render(ctx context.Context, o Options, asGIF, loop bool) (Info, error) {
 	if err := o.normalize(); err != nil {
 		return Info{}, err
-	}
-	input, err := os.Stat(o.Input)
-	if err != nil {
-		return Info{}, fmt.Errorf("invoer niet leesbaar: %w", err)
 	}
 	if o.NoOverwrite {
 		if _, err := os.Lstat(o.Output); err == nil {
@@ -255,12 +309,38 @@ func Export(ctx context.Context, o Options) (Info, error) {
 			return Info{}, err
 		}
 	}
-	if output, err := os.Stat(o.Output); err == nil && os.SameFile(input, output) {
-		return Info{}, errors.New("uitvoer mag niet gelijk zijn aan invoer")
+	if o.Input != "" {
+		input, err := os.Stat(o.Input)
+		if err != nil {
+			return Info{}, fmt.Errorf("invoer niet leesbaar: %w", err)
+		}
+		if output, err := os.Stat(o.Output); err == nil && os.SameFile(input, output) {
+			return Info{}, errors.New("uitvoer mag niet gelijk zijn aan invoer")
+		}
 	}
-	info, err := Probe(ctx, o.FFprobe, o.Input)
-	if err != nil {
-		return Info{}, err
+	var info Info
+	if o.GIF != nil {
+		gifFile, err := os.Stat(o.GIFInput)
+		if err != nil {
+			return Info{}, err
+		}
+		if output, err := os.Stat(o.Output); err == nil && os.SameFile(gifFile, output) {
+			return Info{}, errors.New("uitvoer mag niet gelijk zijn aan de GIF")
+		}
+		gifInfo, err := ProbeGIF(ctx, o.FFprobe, o.GIFInput)
+		if err != nil {
+			return Info{}, err
+		}
+		if o.Input == "" {
+			info = Info{FPS: 30, Duration: gifInfo.FrameEnds[len(gifInfo.FrameEnds)-1]}
+		}
+	}
+	if o.Input != "" {
+		videoInfo, err := Probe(ctx, o.FFprobe, o.Input)
+		if err != nil {
+			return Info{}, err
+		}
+		info = videoInfo
 	}
 	if info.Duration > 0 && (o.TrimStart >= info.Duration ||
 		(o.TrimEnd != nil && *o.TrimEnd > info.Duration+0.05)) {
@@ -275,13 +355,19 @@ func Export(ctx context.Context, o Options) (Info, error) {
 	}
 	defer os.RemoveAll(dir)
 	tmp := filepath.Join(dir, "export.mp4")
-	args, err := Args(o, info, tmp)
-	if err != nil {
-		return Info{}, err
-	}
-	cmd := exec.CommandContext(ctx, o.FFmpeg, args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return Info{}, fmt.Errorf("ffmpeg mislukt: %w: %s", err, strings.TrimSpace(string(out)))
+	if asGIF {
+		tmp = filepath.Join(dir, "export.gif")
+		if err := renderGIF(ctx, o, info, dir, tmp, loop); err != nil {
+			return Info{}, err
+		}
+	} else {
+		args, err := Args(o, info, tmp)
+		if err != nil {
+			return Info{}, err
+		}
+		if err := runFFmpeg(ctx, o.FFmpeg, args); err != nil {
+			return Info{}, err
+		}
 	}
 	if o.NoOverwrite {
 		err = os.Link(tmp, o.Output)
@@ -292,4 +378,39 @@ func Export(ctx context.Context, o Options) (Info, error) {
 		return Info{}, err
 	}
 	return info, nil
+}
+
+// A temporary lossless render keeps palette generation bounded in memory,
+// without compressing to MP4 and introducing artifacts before quantization.
+func renderGIF(ctx context.Context, o Options, info Info, dir, output string, loop bool) error {
+	frameSource, palette := filepath.Join(dir, "frames.mkv"), filepath.Join(dir, "palette.png")
+	o.renderForGIF = true
+	args, err := Args(o, info, frameSource)
+	if err != nil {
+		return err
+	}
+	if err := runFFmpeg(ctx, o.FFmpeg, args); err != nil {
+		return err
+	}
+	if err := runFFmpeg(ctx, o.FFmpeg, []string{"-hide_banner", "-v", "error", "-y", "-filter_threads", "1",
+		"-protocol_whitelist", "file,pipe", "-i", frameSource, "-vf", "palettegen=reserve_transparent=0",
+		"-frames:v", "1", "-threads", "1", "-update", "1", palette}); err != nil {
+		return err
+	}
+	loopArg := "-1" // No looping extension: play once.
+	if loop {
+		loopArg = "0" // Infinite loop.
+	}
+	return runFFmpeg(ctx, o.FFmpeg, []string{"-hide_banner", "-v", "error", "-y",
+		"-protocol_whitelist", "file,pipe", "-i", frameSource, "-protocol_whitelist", "file,pipe", "-i", palette,
+		"-filter_complex_threads", "1", "-filter_complex", "[0:v][1:v]paletteuse=dither=bayer:bayer_scale=3[out]",
+		"-map", "[out]", "-an", "-loop", loopArg, "-f", "gif", output})
+}
+
+func runFFmpeg(ctx context.Context, ffmpeg string, args []string) error {
+	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg mislukt: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }

@@ -1,6 +1,6 @@
 # VideoLab
 
-VideoLab is a desktop editor for turning one source video into a social-format MP4. It runs locally with Go, Wails and FFmpeg.
+VideoLab is a desktop editor for turning one video and/or one GIF layer into a social-format MP4 or animated GIF. It runs locally with Go, Wails and FFmpeg.
 
 ## Linux Mint requirements
 
@@ -25,14 +25,49 @@ npm test
 go test -tags webkit2_41 ./...
 ```
 
-## Editing and export
+## Windows: testing a PR
 
-- Import a video. Use the canvas preset, background, scale and position to frame it.
-- Scrub to a source time and use **Begin hier**, **Einde hier** or **Splits hier**. Select a clip on the timeline to trim or remove it. Choose a playback speed for the whole edit. **Ongedaan maken** or Ctrl+Z restores the previous edit.
-- **MP4 exporteren** renders the kept clips in source order. Output uses H.264 and AAC when the source contains audio.
-- Saved projects are JSON. Reopen the project and reimport the same source video to restore the edit.
+Run this from `workspace-repo`. The current VideoLab PR setup fetches the PR into its test checkout without running tests or launching the app.
+
+```powershell
+.\test-pr videolab 4
+wails dev
+```
+
+Run `wails dev` from the fetched VideoLab checkout. FFmpeg and FFprobe must be available to VideoLab.
+
+## Editing the timeline
+
+- Import a video, a GIF, or both. Use the canvas preset, background, scale and position to frame the composition. For video, set the trim range with **Begin hier** / **Einde hier**, or use **Splits hier** to divide and remove clips. Playback speed applies to the video edit.
+- **+ GIF importeren** adds one looping layer with transparency. Without a video, the GIF has its own timeline for one loop. With a video, it follows the edited timeline across cuts and speed changes. Desktop GIF import requires FFmpeg/FFprobe. The limits are 20 MB, 600 frames, 2048 pixels per side and 80 million pixels across all frames.
+
+### GIF keyframes
+
+1. Move the playhead and choose **Keyframe op afspeelkop**. Set scale (5–500%) and horizontal/vertical position in the GIF inspector.
+2. Drag a diamond to change its time. Click a diamond or use the previous/next buttons to jump between keyframes.
+3. On the starting keyframe, **Naar volgend keyframe** selects the outgoing curve: linear, ease-in, ease-out or ease-in-out.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl/Cmd+C | Copy the active keyframe’s scale, position and transition. |
+| Ctrl/Cmd+V | Paste at the playhead. Replaces a keyframe already there. |
+| Delete | Remove the active keyframe. |
+| Ctrl/Cmd+Z | Undo the last edit. |
+
+## Export
+
+- **MP4**: H.264 video with AAC when the source has audio. With only a GIF, MP4 contains one silent cycle, not an instruction to repeat it.
+- **GIF**: the same edited canvas at 15 fps, up to 640 pixels on the longest side, without audio. **Eindeloos herhalen** is on by default; turn it off to play once. Works with a video, a GIF layer, or both.
+
+## Projects and source files
+
+**Nieuw project** clears the current timeline and media without changing source files. It asks for confirmation if there are unsaved changes.
+
+Saved projects are JSON. On the same computer, the desktop app automatically reconnects the original video and GIF if they still match at the saved locations. The project keeps local reference IDs, not file paths or copies. When moving the project to another computer, moving a source file, or opening an older project without saved references, relink the missing files and save again.
 
 ## Platform previews
+
+**Previewzoom** changes only how large the canvas is displayed (50–200%). At higher zoom levels you can scroll the preview. It does not change the composition or either export format.
 
 Choose **Platformrichtzone** to set the associated canvas and see the guide. The YouTube Ads profiles use Google's mobile, tablet and desktop illustrations. The TikTok Ads profile uses a conservative rectangle inside the standard LTR In-Feed template. The LinkedIn feed guide uses editorial margins based on the platform's edge guidance. Guides only affect the preview. Check the target placement on the actual device before publishing.
 
@@ -50,7 +85,7 @@ Build the local stdio server with Go.
 go build -o /absolute/path/videolab-mcp ./cmd/videolab-mcp
 ```
 
-Set the client's command to that executable and its arguments to `["-root", "/absolute/path/to/video-projects"]`. The server provides `validate_project`, `probe_video` and `export_mp4`. Tool paths are relative to the configured root. Export takes a saved project, a source and a new `.mp4` destination. It preserves existing files at the destination.
+Set the client's command to that executable and its arguments to `["-root", "/absolute/path/to/video-projects"]`. The server provides `validate_project`, `probe_video` and `export_mp4`. Tool paths are relative to the configured root. Export takes a saved project, a source and a new `.mp4` destination. If the saved project has a GIF layer, pass the GIF as the additional relative `gif` path. It preserves existing files at the destination.
 
 Repo: https://github.com/Aeroscoop/videolab
 

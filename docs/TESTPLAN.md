@@ -1,4 +1,4 @@
-# Testplan — Linux Mint
+# Testplan — VideoLab
 
 Gebruik een aparte checkout en een virtueel scherm wanneer de werkdesktop bezet is.
 
@@ -6,14 +6,14 @@ Gebruik een aparte checkout en een virtueel scherm wanneer de werkdesktop bezet 
 - `npm test`
 - `go test -tags webkit2_41 ./...`
 
-## Manual op dandylaptop
+## Handmatig op Linux Mint (dandylaptop)
 1. Controleer Go/Wails/Node/WebKitGTK-versies en `git status`; checkout van de featurebranch zonder werk te overschrijven.
 2. Start `wails dev -tags webkit2_41`. Bevestig dat het venster opent.
 3. Importeer de Nestar-video van 18 november. Controleer decodering, geluid, duur en zichtbaarheid van boven- en onderkant.
 4. Speel af/pauzeer, scrub naar midden en spring ±5 seconden.
 5. Test 4:5, 9:16, 16:9, 1:1 op uitsnijden en overloop. Vergelijk met Instagram-/LinkedIn-screenshots.
 6. Schaal, verplaats horizontaal/verticaal, verander achtergrond en richtzones.
-7. Sla JSON op, laad het opnieuw en importeer de oorspronkelijke video opnieuw.
+7. Sla JSON op en laad het opnieuw. De video moet op hetzelfde apparaat automatisch worden gekoppeld.
 8. Controleer dat `bash start.sh` de repo op featurebranch niet update en wél de app start.
 9. Splits een bron in drie delen, verwijder het middelste deel en zet de snelheid op 2×. Bekijk de sprong in de preview, exporteer en controleer duur, kleuren en audio met FFmpeg. Maak de verwijdering ongedaan en controleer de tijdlijn.
 10. Selecteer verschillende platformrichtzones. Controleer de overgang naar het juiste canvas en vergelijk mobiel, tablet en desktop. Exporteer terwijl de richtzone zichtbaar is.
@@ -23,6 +23,12 @@ Gebruik een aparte checkout en een virtueel scherm wanneer de werkdesktop bezet 
 ## Bekende grenzen
 
 - De tijdlijn maakt meerdere clips uit één bronbestand.
-- Het JSON-project bewaart het montageplan. Herimport van de video is nodig.
+- Het JSON-project bevat geen mediabestanden. Bij verplaatsen of delen moet je ontbrekende bronnen opnieuw koppelen.
 - De browser en WebKitGTK bepalen welke codecs kunnen worden afgespeeld.
 - Platformrichtzones zijn ontwerphulpen. Controleer de echte plaatsing op het doelapparaat.
+
+## GIF-laag (#3, concept-PR #4)
+
+- **Automatisch:** `npm test` voor project-JSON, tijd en interpolatie; Go-tests met FFmpeg controleren werkelijke MP4- en GIF-uitvoer, inclusief lusinstellingen. Backendtests verifiëren het opnieuw koppelen van lokale bronnen na een herstart.
+- **Chromium:** GIF-tijdlijn, schalen, zoom, slepen, overgang, exportbediening, nieuw project, stabiele bediening en heropenen met beide bronnen zijn tijdens ontwikkeling gecontroleerd. De laatste sneltoetslogica is apart in JavaScript getest.
+- **Native:** Melroy bevestigde MP4-export met alleen een GIF op Windows.

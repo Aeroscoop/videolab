@@ -1,3 +1,5 @@
-# Development commands (Linux Mint)
+# Development commands for workspace-repo. On Windows only fetch the PR; start manually with wails dev.
 test_linux=npm test && go test -tags webkit2_41 ./...
 start_linux=wails dev -tags webkit2_41
+test_windows=
+start_windows=

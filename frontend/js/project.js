@@ -1,5 +1,6 @@
+import {validateGIF} from "./gif.js";
 import {guides} from "./guides.js";
-export const defaults = () => ({version:1,name:"Nieuw project",format:"4:5",background:"#a9c9b6",scale:80,x:0,y:0,safe:true,media:null,trimStart:0,trimEnd:null,clips:[],speed:1,overlay:"general"});
+export const defaults = () => ({version:1,name:"Nieuw project",format:"4:5",background:"#a9c9b6",scale:80,x:0,y:0,safe:true,media:null,gif:null,trimStart:0,trimEnd:null,clips:[],speed:1,overlay:"general"});
 export const minTrimDuration = 0.05;
 export const maxClips = 64;
 export function validTrim(start, end){
@@ -19,6 +20,7 @@ export function validate(p){
   !clip||!Number.isFinite(clip.end)||!validTrim(clip.start,clip.end)||(i>0&&clip.start<out.clips[i-1].end)
  ))throw Error("Ongeldige of overlappende clips");
  if(!validTrim(out.trimStart,out.trimEnd))throw Error("Ongeldige trimgrenzen");
+ out.gif=validateGIF(out.gif);
  return out;
 }
 export function timecode(seconds){const s=Math.max(0,Math.floor(Number(seconds)||0));return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0")}

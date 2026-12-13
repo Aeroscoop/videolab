@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"mime"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,25 +24,36 @@ import (
 )
 
 type App struct {
-	ctx           context.Context
-	mu            sync.RWMutex
-	sourcePath    string
-	sourceName    string
-	sourceTempDir string
-	sourceURL     string
-	previewOrigin string
-	previewServer *http.Server
-	previewError  error
+	ctx                         context.Context
+	mu                          sync.RWMutex
+	sourcePath                  string
+	sourceName                  string
+	sourceTempDir               string
+	sourceURL                   string
+	previewOrigin               string
+	previewServer               *http.Server
+	previewError                error
+	gifDir, gifURL, gifOriginal string
+	gifFrames                   int
+	linkMu                      sync.Mutex
+	linkFile                    string // optional override for isolated tests
 }
 
 type VideoSource struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	Type string `json:"type"`
-	URL  string `json:"url"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	Type   string `json:"type"`
+	URL    string `json:"url"`
+	LinkID string `json:"linkId,omitempty"`
+}
+
+type GIFSource struct {
+	VideoSource
+	export.GIFInfo
 }
 
 type ExportSettings struct {
+	GIFURL    string          `json:"gifURL"`
 	SourceURL string          `json:"sourceURL"`
 	Project   project.Project `json:"project"`
 }
@@ -64,6 +77,7 @@ func (a *App) startup(ctx context.Context) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/preview/", a.servePreview)
+	mux.HandleFunc("/gif-preview/", a.serveGIFPreview)
 	captureFiles := http.StripPrefix("/capture/", http.FileServerFS(capture))
 	mux.HandleFunc("/capture/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'")
@@ -79,6 +93,7 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) {
 	a.ClearVideo()
+	a.ClearGIF()
 	if a.previewServer != nil {
 		a.previewServer.Close()
 	}
@@ -106,6 +121,17 @@ func (a *App) OpenVideo() (*VideoSource, error) {
 	})
 	if err != nil || path == "" {
 		return nil, err
+	}
+	result, err := a.importVideo(path)
+	if result != nil {
+		result.LinkID, _ = a.rememberSourceLink("video", path, result.Name, result.Size)
+	}
+	return result, err
+}
+
+func (a *App) importVideo(path string) (*VideoSource, error) {
+	if a.previewError != nil {
+		return nil, fmt.Errorf("preview starten: %w", a.previewError)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -203,34 +229,182 @@ func (a *App) servePreview(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 
+func (a *App) OpenGIF() (*GIFSource, error) {
+	if a.previewError != nil {
+		return nil, fmt.Errorf("preview starten: %w", a.previewError)
+	}
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "GIF importeren", Filters: []runtime.FileFilter{{DisplayName: "GIF-bestanden", Pattern: "*.gif;*.GIF"}}})
+	if err != nil || path == "" {
+		return nil, err
+	}
+	result, err := a.importGIF(path)
+	if result != nil {
+		result.LinkID, _ = a.rememberSourceLink("gif", path, result.Name, result.Size)
+	}
+	return result, err
+}
+
+func (a *App) importGIF(path string) (*GIFSource, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > export.GIFMaxBytes {
+		return nil, errors.New("kies een GIF-bestand van maximaal 20 MB")
+	}
+	original, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer original.Close()
+	dir, err := os.MkdirTemp("", "videolab-gif-")
+	if err != nil {
+		return nil, err
+	}
+	success := false
+	defer func() {
+		if !success {
+			os.RemoveAll(dir)
+		}
+	}()
+	copyFile, err := os.Create(filepath.Join(dir, "source.gif"))
+	if err != nil {
+		return nil, err
+	}
+	size, err := io.Copy(copyFile, io.LimitReader(original, export.GIFMaxBytes+1))
+	closeErr := copyFile.Close()
+	if err != nil {
+		return nil, err
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	if size > export.GIFMaxBytes {
+		return nil, errors.New("GIF is groter dan 20 MB")
+	}
+	prepared, err := export.PrepareGIFPreview(a.ctx, filepath.Join(dir, "source.gif"), dir)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.gifDir != "" {
+		os.RemoveAll(a.gifDir)
+	}
+	a.gifDir, a.gifURL, a.gifFrames, a.gifOriginal = dir, a.previewOrigin+"/gif-preview/"+rand.Text()+"/", len(prepared.FrameEnds), path
+	success = true
+	return &GIFSource{VideoSource: VideoSource{Name: info.Name(), Size: size, Type: "image/gif", URL: a.gifURL}, GIFInfo: prepared}, nil
+}
+
+func (a *App) ClearGIF() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.gifDir != "" {
+		os.RemoveAll(a.gifDir)
+	}
+	a.gifDir, a.gifURL, a.gifFrames, a.gifOriginal = "", "", 0, ""
+}
+
+func (a *App) serveGIFPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	url := a.previewOrigin + r.URL.Path
+	a.mu.RLock()
+	frameText, ok := strings.CutPrefix(url, a.gifURL)
+	n, err := strconv.Atoi(frameText)
+	if !ok || err != nil || n < 1 || n > a.gifFrames || a.gifURL == "" {
+		a.mu.RUnlock()
+		http.NotFound(w, r)
+		return
+	}
+	file, err := os.Open(filepath.Join(a.gifDir, fmt.Sprintf("frame-%03d.png", n)))
+	a.mu.RUnlock()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
+}
+
 func (a *App) ExportMP4(settings ExportSettings) (string, error) {
+	return a.exportComposition(settings, false, false)
+}
+
+func (a *App) ExportGIF(settings ExportSettings, loop bool) (string, error) {
+	return a.exportComposition(settings, true, loop)
+}
+
+func (a *App) exportComposition(settings ExportSettings, asGIF, loop bool) (string, error) {
 	options, err := settings.Project.ExportOptions()
 	if err != nil {
 		return "", err
 	}
-	source, name := a.sourceFor(settings.SourceURL)
-	if source == "" {
-		return "", errors.New("importeer eerst een video")
+	var source, name string
+	// A restored project with an unlinked video is not a GIF-only project.
+	if settings.SourceURL != "" || settings.Project.Media != nil || options.GIF == nil {
+		source, name = a.sourceFor(settings.SourceURL)
+		if source == "" {
+			return "", errors.New("importeer of koppel eerst een video")
+		}
+	}
+	if options.GIF != nil {
+		// Keep the prepared input alive until ffmpeg is finished.
+		a.mu.RLock()
+		defer a.mu.RUnlock()
+		if settings.GIFURL == "" || settings.GIFURL != a.gifURL {
+			return "", errors.New("koppel het GIF-bestand opnieuw")
+		}
+		options.GIFInput = filepath.Join(a.gifDir, "source.gif")
+		if source == "" {
+			name = filepath.Base(a.gifOriginal)
+		}
 	}
 	for _, tool := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			return "", fmt.Errorf("%s ontbreekt. Installeer FFmpeg om MP4 te exporteren", tool)
+			return "", fmt.Errorf("%s ontbreekt. Installeer FFmpeg om te exporteren", tool)
 		}
 	}
+	ext, title, displayName := ".mp4", "MP4 exporteren", "MP4-video"
+	if asGIF {
+		ext, title, displayName = ".gif", "GIF exporteren", "GIF-animatie"
+	}
 	output, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:                "MP4 exporteren",
-		DefaultFilename:      strings.TrimSuffix(name, filepath.Ext(name)) + "-export.mp4",
+		Title:                title,
+		DefaultFilename:      strings.TrimSuffix(name, filepath.Ext(name)) + "-export" + ext,
 		CanCreateDirectories: true,
-		Filters:              []runtime.FileFilter{{DisplayName: "MP4-video", Pattern: "*.mp4;*.MP4"}},
+		Filters:              []runtime.FileFilter{{DisplayName: displayName, Pattern: "*" + ext + ";*" + strings.ToUpper(ext)}},
 	})
 	if err != nil || output == "" {
 		return "", err
 	}
-	if !strings.EqualFold(filepath.Ext(output), ".mp4") {
-		return "", errors.New("gebruik een bestandsnaam die eindigt op .mp4")
+	if !strings.EqualFold(filepath.Ext(output), ext) {
+		return "", fmt.Errorf("gebruik een bestandsnaam die eindigt op %s", ext)
+	}
+	if options.GIF != nil {
+		if info, err := os.Stat(a.gifOriginal); err == nil {
+			if out, err := os.Stat(output); err == nil && os.SameFile(info, out) {
+				return "", errors.New("uitvoer mag niet gelijk zijn aan de oorspronkelijke GIF")
+			}
+		}
 	}
 	options.Input, options.Output = source, output
-	if _, err := export.Export(a.ctx, options); err != nil {
+	if asGIF {
+		_, err = export.ExportGIF(a.ctx, options, loop)
+	} else {
+		_, err = export.Export(a.ctx, options)
+	}
+	if err != nil {
 		return "", err
 	}
 	return filepath.Base(output), nil

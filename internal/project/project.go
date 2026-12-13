@@ -10,12 +10,19 @@ import (
 )
 
 type Media struct {
-	Name string `json:"name"`
-	Size int64  `json:"size,omitempty"`
-	Type string `json:"type,omitempty"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size,omitempty"`
+	Type   string `json:"type,omitempty"`
+	LinkID string `json:"linkId,omitempty"`
+}
+
+type GIF struct {
+	Media Media `json:"media"`
+	export.GIFLayer
 }
 
 type Project struct {
+	GIF        *GIF          `json:"gif,omitempty"`
 	Version    int           `json:"version"`
 	Name       string        `json:"name"`
 	Format     string        `json:"format"`
@@ -63,6 +70,12 @@ func (p Project) ExportOptions() (export.Options, error) {
 	options := export.Options{
 		Format: p.Format, Background: p.Background, Scale: p.Scale, X: p.X, Y: p.Y,
 		TrimStart: p.TrimStart, TrimEnd: p.TrimEnd, Clips: p.Clips, Speed: p.Speed,
+	}
+	if p.GIF != nil {
+		if p.GIF.Media.Name == "" || p.GIF.Media.Size < 0 || p.GIF.Media.Size > export.GIFMaxBytes {
+			return export.Options{}, errors.New("ongeldige GIF-mediaverwijzing")
+		}
+		options.GIF = &p.GIF.GIFLayer
 	}
 	return options, options.ValidateLayout()
 }
