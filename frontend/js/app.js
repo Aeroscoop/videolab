@@ -652,14 +652,11 @@ function drawGIF(clips){
  $("gif-paste-key").disabled=busy||!duration||!copiedGIFTransform||(!keyAt(current)&&project.gif.keyframes.length>=maxGIFKeyframes);
  $("gif-prev-key").disabled=busy||!duration||!neighboringGIFKey(-1,current,duration);
  $("gif-next-key").disabled=busy||!duration||!neighboringGIFKey(1,current,duration);
- $("gif-key-time-label").hidden=!key||!video.paused||gifPreviewStart!==null;
- const keyTime=$("gif-key-time");
- keyTime.disabled=busy;
- $("gif-ease-label").hidden=$("gif-key-time-label").hidden;
- const ease=$("gif-ease");
- ease.disabled=busy||!key;
- if(key&&document.activeElement!==ease)ease.value=key.ease==="linear"?"":(key.ease??"");
- if(key&&document.activeElement!==keyTime)keyTime.value=key.time;
+ const canEditKey=!busy&&!!key&&video.paused&&gifPreviewStart===null;
+ const keyTime=$("gif-key-time"),ease=$("gif-ease");
+ keyTime.disabled=ease.disabled=!canEditKey;
+ if(document.activeElement!==ease)ease.value=canEditKey&&key.ease!=="linear"?(key.ease??""):"";
+ if(document.activeElement!==keyTime)keyTime.value=canEditKey?key.time:"";
 }
 function renderGIF(clips=sourceClips(project,video.duration)){
  const layer=project.gif;
