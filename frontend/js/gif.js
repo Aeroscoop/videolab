@@ -4,7 +4,7 @@ export const defaultGIFTransform=()=>({scale:25,x:0,y:0});
 
 export function validateGIF(layer){
  if(layer===null)return null;
- const valid=v=>v&&Number.isFinite(v.scale)&&v.scale>=5&&v.scale<=200&&
+ const valid=v=>v&&Number.isFinite(v.scale)&&v.scale>=5&&v.scale<=500&&
   Number.isFinite(v.x)&&Math.abs(v.x)<=100&&Number.isFinite(v.y)&&Math.abs(v.y)<=100;
  if(!valid(layer)||!layer.media||typeof layer.media.name!=="string"||!layer.media.name||
   (layer.media.size!==undefined&&(!Number.isSafeInteger(layer.media.size)||layer.media.size<0||layer.media.size>20*1024*1024))||

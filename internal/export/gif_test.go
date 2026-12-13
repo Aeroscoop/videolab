@@ -37,11 +37,16 @@ func sampleGIF(t *testing.T, path string) {
 }
 
 func TestGIFValidation(t *testing.T) {
-	v := GIFTransform{Scale: 25}
+	v := GIFTransform{Scale: 500}
 	layer := GIFLayer{GIFTransform: v, Keyframes: []GIFKeyframe{{Time: 1, GIFTransform: v}, {Time: 2, GIFTransform: v}}}
 	if err := layer.validate(); err != nil {
 		t.Fatal(err)
 	}
+	layer.Scale = 501
+	if layer.validate() == nil {
+		t.Fatal("out-of-range GIF scale accepted")
+	}
+	layer.Scale = v.Scale
 	layer.Keyframes[1].Time = 1
 	if layer.validate() == nil {
 		t.Fatal("duplicate keyframe accepted")
@@ -119,5 +124,21 @@ func TestGIFPreviewAndExport(t *testing.T) {
 		if p[sample.rgb] < 140 || p[(sample.rgb+1)%3] > 85 || p[(sample.rgb+2)%3] > 85 {
 			t.Fatalf("frame %s at (%d,%d): got %v, want primary %d", sample.time, sample.x, sample.y, p, sample.rgb)
 		}
+	}
+	// At 275%, the opaque center of the sprite reaches near the canvas edge.
+	big := filepath.Join(dir, "big.mp4")
+	_, err = Export(ctx, Options{Input: input, Output: big, Format: "1:1", Background: "#FFFFFF", Scale: 100,
+		Clips: []Clip{{Start: 0, End: .3}}, GIF: &GIFLayer{GIFTransform: GIFTransform{Scale: 275}}, GIFInput: layer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := exec.Command("ffmpeg", "-v", "error", "-i", big, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1").Output()
+	if err != nil || len(data) != 1080*1080*3 {
+		t.Fatalf("zoomed overlay: %v bytes=%v", err, len(data))
+	}
+	offset := (540*1080 + 40) * 3
+	pixel := data[offset : offset+3]
+	if pixel[0] < 140 || pixel[1] > 85 || pixel[2] > 85 {
+		t.Fatalf("zoomed overlay did not cover the expected area: %v", pixel)
 	}
 }

@@ -9,6 +9,16 @@ const undoStack=[];
 const desktop=window.go?.main?.App;
 let video=$("video");
 const stage=$("stage"), videoLayer=$("video-layer");
+$("preview-zoom").addEventListener("change",event=>{
+ const viewport=stage.closest(".stage-wrap");
+ const {clientWidth,clientHeight,scrollWidth,scrollHeight,scrollLeft,scrollTop}=viewport;
+ const relativeCenter=(offset,visible,total)=>total>visible?(offset+visible/2)/total:.5;
+ const x=relativeCenter(scrollLeft,clientWidth,scrollWidth);
+ const y=relativeCenter(scrollTop,clientHeight,scrollHeight);
+ stage.style.setProperty("--preview-zoom",Number(event.target.value)/100);
+ viewport.scrollLeft=x*viewport.scrollWidth-viewport.clientWidth/2;
+ viewport.scrollTop=y*viewport.scrollHeight-viewport.clientHeight/2;
+});
 const fields=["format","background","scale","x","y","speed","overlay"];
 for(const [id,{label}] of Object.entries(guides)){
  $("overlay").add(new Option(label,id));
@@ -496,6 +506,57 @@ function activeGIFKey(current){
  // when the source video rounds the seek to the adjacent source frame.
  return project.gif?.keyframes.find(k=>k.time===selectedGIFKey)??keyAt(current);
 }
+function neighboringGIFKey(direction,current,duration){
+ const keys=project.gif?.keyframes.filter(k=>k.time<=duration+0.0005)??[];
+ const time=selectedGIFKey??current;
+ return direction<0?keys.findLast(k=>k.time<time-0.0005):keys.find(k=>k.time>time+0.0005);
+}
+for(const [id,direction] of [["gif-prev-key",-1],["gif-next-key",1]]){
+ $(id).addEventListener("click",()=>{
+  const {current,duration}=positionGIF();
+  const key=neighboringGIFKey(direction,current,duration);
+  if(!busy&&duration&&key)seekGIFTimeline(key.time,key.time);
+ });
+}
+function addGIFMarkerDrag(button,key){
+ let drag=null,moved=false;
+ const updatePosition=e=>{
+  const delta=e.clientX-drag.x;
+  if(!moved&&Math.abs(delta)<4)return;
+  moved=true;
+  const fraction=Math.max(0,Math.min(1,drag.fraction+delta/drag.width));
+  button.style.left=(fraction*100)+"%";
+  button.classList.add("dragging");
+  return drag.duration*fraction;
+ };
+ button.addEventListener("pointerdown",e=>{
+  if(e.button!==0||busy)return;
+  const {duration}=positionGIF();
+  const {width}=$("gif-markers").getBoundingClientRect();
+  if(!duration||!width)return;
+  pauseTimeline();
+  moved=false;
+  drag={id:e.pointerId,x:e.clientX,width,duration,fraction:Math.min(1,key.time/duration)};
+  button.setPointerCapture(e.pointerId);
+ });
+ button.addEventListener("pointermove",e=>{
+  if(drag?.id===e.pointerId)updatePosition(e);
+ });
+ button.addEventListener("pointerup",e=>{
+  if(drag?.id!==e.pointerId)return;
+  const time=updatePosition(e);
+  drag=null;
+  if(moved&&!moveGIFKey(key,time))renderGIF();
+ });
+ button.addEventListener("pointercancel",()=>{
+  if(!drag)return;
+  drag=null;
+  renderGIF();
+ });
+ button.addEventListener("click",e=>{
+  if(moved){moved=false;e.stopImmediatePropagation()}
+ },true);
+}
 function drawGIF(clips){
  if(!project.gif)return;
  const {current,duration,standalone}=positionGIF(clips);
@@ -523,6 +584,8 @@ function drawGIF(clips){
  }
  const key=activeGIFKey(current);
  $("gif-remove-key").disabled=busy||!key;
+ $("gif-prev-key").disabled=busy||!duration||!neighboringGIFKey(-1,current,duration);
+ $("gif-next-key").disabled=busy||!duration||!neighboringGIFKey(1,current,duration);
  $("gif-key-time-label").hidden=!key||!video.paused||gifPreviewStart!==null;
  const keyTime=$("gif-key-time");
  keyTime.disabled=busy;
@@ -555,7 +618,8 @@ function renderGIF(clips=sourceClips(project,video.duration)){
   button.setAttribute("aria-label",button.title);
   button.setAttribute("aria-pressed",String(k.time===selectedGIFKey));
   button.style.left=(duration?Math.min(1,k.time/duration)*100:0)+"%";
-  button.disabled=busy;
+  button.disabled=busy||!duration;
+  addGIFMarkerDrag(button,k);
   button.addEventListener("click",()=>{
    seekGIFTimeline(k.time,k.time);
   });
@@ -584,24 +648,27 @@ $("gif-add-key").addEventListener("click",()=>{
  addGIFKey(current,gifTransformAt(project.gif,current));
  render();
 });
-$("gif-key-time").addEventListener("change",event=>{
- const key=activeGIFKey(positionGIF().current);
- if(!key)return;
- const time=Math.round(event.currentTarget.valueAsNumber*1000)/1000;
+function moveGIFKey(key,value){
+ const time=Math.round(value*1000)/1000;
  const {duration,standalone}=positionGIF();
  const maxTime=standalone?Math.round(duration*1000)/1000:86400;
  if(!Number.isFinite(time)||time<0||time>maxTime||project.gif.keyframes.some(k=>k!==key&&Math.abs(k.time-time)<0.001)){
-  event.currentTarget.value=key.time;
   notify("Kies een geldige, vrije keyframetijd");
-  return;
+  return false;
  }
- if(key.time===time)return;
- remember();
- key.time=time;
- project.gif.keyframes.sort((a,b)=>a.time-b.time);
+ if(key.time!==time){
+  remember();
+  key.time=time;
+  project.gif.keyframes.sort((a,b)=>a.time-b.time);
+ }
  if(duration)seekGIFTimeline(time,time);
  else selectedGIFKey=time;
  render();
+ return true;
+}
+$("gif-key-time").addEventListener("change",event=>{
+ const key=activeGIFKey(positionGIF().current);
+ if(key&&!moveGIFKey(key,event.currentTarget.valueAsNumber))event.currentTarget.value=key.time;
 });
 $("gif-remove-key").addEventListener("click",()=>{
  const key=activeGIFKey(positionGIF().current);

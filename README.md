@@ -30,10 +30,12 @@ go test -tags webkit2_41 ./...
 - Import a video. Use the canvas preset, background, scale and position to frame it.
 - Scrub to a source time and use **Begin hier**, **Einde hier** or **Splits hier**. Select a clip on the timeline to trim or remove it. Choose a playback speed for the whole edit. **Ongedaan maken** or Ctrl+Z restores the previous edit.
 - **MP4 exporteren** renders the kept clips in source order. Output uses H.264 and AAC when the source contains audio.
-- **+ GIF importeren** adds one looping transparent GIF layer. Change scale and position in the inspector. Use **Keyframe op afspeelkop** on the GIF track, then use its markers to seek, edit the transform/time or remove a keyframe. The GIF follows the edited timeline, including after trimming and speed changes. MP4 export includes the overlay. Desktop GIF import requires FFmpeg/FFprobe; choose a GIF of at most 20 MB, 600 frames, 2048 pixels per side and 80 million pixels across all frames.
+- **+ GIF importeren** adds one looping transparent GIF layer. Change scale (5–500%) and position in the inspector. Use **Keyframe op afspeelkop** on the GIF track, drag markers to retime them, or use the previous/next keyframe buttons to jump between them. The GIF follows the edited timeline, including after trimming and speed changes. MP4 export includes the overlay. Desktop GIF import requires FFmpeg/FFprobe; choose a GIF of at most 20 MB, 600 frames, 2048 pixels per side and 80 million pixels across all frames.
 - Saved projects are JSON. Reopen the project and reimport the original video and GIF (if used) to restore the edit.
 
 ## Platform previews
+
+**Previewzoom** changes only how large the canvas is displayed (50–200%). At higher zoom levels you can scroll the preview. It does not change the composition or the MP4 export.
 
 Choose **Platformrichtzone** to set the associated canvas and see the guide. The YouTube Ads profiles use Google's mobile, tablet and desktop illustrations. The TikTok Ads profile uses a conservative rectangle inside the standard LTR In-Feed template. The LinkedIn feed guide uses editorial margins based on the platform's edge guidance. Guides only affect the preview. Check the target placement on the actual device before publishing.
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {gifFrameAt,gifTransformAt,montageTime,sourceTimeAtMontage} from "../frontend/js/gif.js";
+import {validateGIF,gifFrameAt,gifTransformAt,montageTime,sourceTimeAtMontage} from "../frontend/js/gif.js";
 
 test("interpolates scale and both coordinates; holds edge values",()=>{
  const layer={scale:10,x:0,y:0,keyframes:[{time:1,scale:20,x:-20,y:10},{time:3,scale:40,x:20,y:-30}]};
@@ -28,4 +28,11 @@ test("skips source gaps and accounts for speed when seeking by keyframe",()=>{
  assert.equal(sourceTimeAtMontage(clips,1,2),5);
  assert.equal(sourceTimeAtMontage(clips,1.5,2),6);
  assert.equal(sourceTimeAtMontage(clips,3,2),7);
+});
+
+test("allows a 500% GIF layer and keyframe but rejects higher scales",()=>{
+ const layer={media:{name:"overlay.gif"},scale:500,x:0,y:0,keyframes:[{time:0,scale:350,x:0,y:0}]};
+ assert.equal(validateGIF(layer),layer);
+ assert.throws(()=>validateGIF({...layer,scale:501}));
+ assert.throws(()=>validateGIF({...layer,keyframes:[{...layer.keyframes[0],scale:501}]}));
 });

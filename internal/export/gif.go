@@ -34,7 +34,7 @@ func (l *GIFLayer) validate() error {
 		return nil
 	}
 	valid := func(s GIFTransform) bool {
-		return finite(s.Scale) && s.Scale >= 5 && s.Scale <= 200 &&
+		return finite(s.Scale) && s.Scale >= 5 && s.Scale <= 500 &&
 			finite(s.X) && s.X >= -100 && s.X <= 100 && finite(s.Y) && s.Y >= -100 && s.Y <= 100
 	}
 	if !valid(l.GIFTransform) || len(l.Keyframes) > maxGIFKeyframes {

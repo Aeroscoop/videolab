@@ -1,6 +1,10 @@
 :root{font:14px system-ui,-apple-system,sans-serif;color:#e8efe9;background:#111916;color-scheme:dark}*{box-sizing:border-box}body{margin:0}button,select,input{font:inherit}button,select{border:1px solid #415148;border-radius:8px;background:#26342d;color:#eff6f0;padding:9px 12px;cursor:pointer}button:hover{background:#355040}button.primary{background:#669679;color:#101c15;font-weight:700}button:disabled{opacity:.45;cursor:not-allowed}.topbar{height:64px;border-bottom:1px solid #34433a;display:flex;justify-content:space-between;align-items:center;padding:0 22px;gap:12px}.brand,.actions{display:flex;align-items:center;gap:12px}.brand strong{font-size:18px}.brand small{color:#a0b5a6}.mark{color:#9ccaae;font-size:24px}.workspace{height:calc(100vh - 64px);min-height:560px;display:grid;grid-template-columns:minmax(0,1fr) 290px;grid-template-rows:minmax(360px,1fr) 195px}.viewer{display:flex;flex-direction:column;min-width:0;border-right:1px solid #34433a}.viewer-head,.timeline-head,.timeline-foot{display:flex;justify-content:space-between;align-items:center;gap:15px;padding:12px 18px;color:#b5c9bc}.viewer-head #status{font-size:12px}
-.stage-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#1a231e;padding:20px;overflow:hidden;container-type:size}
-.stage{position:relative;background:#a9c9b6;width:min(100cqw,calc(100cqh * (var(--canvas-ratio))));aspect-ratio:var(--canvas-ratio);overflow:hidden;box-shadow:0 8px 35px #0006}
+.stage-wrap{flex:1;min-height:0;background:#1a231e;padding:20px;overflow:auto;container-type:size}
+.preview-pan{display:grid;place-items:center;width:max-content;min-width:100%;min-height:100%}
+.viewer-head{flex-wrap:wrap}
+.preview-zoom{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px}
+.preview-zoom select{padding:4px 6px}
+.stage{position:relative;background:#a9c9b6;width:calc(min(100cqw,100cqh * (var(--canvas-ratio))) * var(--preview-zoom,1));aspect-ratio:var(--canvas-ratio);overflow:hidden;box-shadow:0 8px 35px #0006}
 .ratio-4-5{--canvas-ratio:4/5}
 .ratio-9-16{--canvas-ratio:9/16}
 .ratio-16-9{--canvas-ratio:16/9}
@@ -42,3 +46,7 @@
 @media(max-width:850px){.workspace:has(#gif-timeline:not([hidden])){grid-template-rows:480px auto auto}}
 
 #gif-key-time{width:7em;margin-left:4px}
+
+#gif-markers{cursor:crosshair}
+.gif-marker:not(:disabled){cursor:grab;touch-action:none}
+.gif-marker.dragging{cursor:grabbing}
