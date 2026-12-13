@@ -54,16 +54,19 @@ window.addEventListener("keydown",event=>{
  }
 });
 function notify(text){$("status").textContent=text}
+function canExport(){
+ return !!desktop&&!busy&&(!!url||(!project.media&&linkedGIF()))&&(!project.gif||linkedGIF());
+}
 function setBusy(value){
  busy=value;
  $("import").disabled=value;
  $("load").disabled=value;
  $("gif-import").disabled=value||(!desktop&&!window.ImageDecoder);
  renderGIF();
- $("export").disabled=value||!desktop||!url||(project.gif&&!linkedGIF());
+ $("export").disabled=!canExport();
 }
 function render(){
- $("export").disabled=busy||!desktop||!url||(project.gif&&!linkedGIF());
+ $("export").disabled=!canExport();
  stage.className="stage ratio-"+project.format.replace(":","-");
  stage.style.background=project.background;
  $("background-label").textContent=project.background;
@@ -146,7 +149,7 @@ $("export").addEventListener("click",async ()=>{
  setBusy(true);
  notify("MP4 exporteren…");
  try{
-  const name=await desktop.ExportMP4({sourceURL:url,gifURL:project.gif?gifSource?.url??"":"",project});
+  const name=await desktop.ExportMP4({sourceURL:url??"",gifURL:project.gif?gifSource?.url??"":"",project});
   notify(name?"MP4 opgeslagen: "+name:"Export geannuleerd");
  }catch(err){notify(err?.message??String(err))}
  finally{setBusy(false)}

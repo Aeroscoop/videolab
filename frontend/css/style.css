@@ -35,11 +35,11 @@
 #gif-name{margin:0 0 5px;overflow-wrap:anywhere}
 #gif-controls label{display:block}
 .gif-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.gif-actions button,.gif-lane-head button{padding:5px 8px}
+.gif-actions button,.gif-key-controls button{padding:5px 8px}
 .workspace:has(#gif-timeline:not([hidden])){grid-template-rows:minmax(360px,1fr) 265px}
 #gif-timeline{margin:7px 20px 0}
-.gif-lane-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#b5c9bc}
-#gif-time{margin-right:auto;font-variant-numeric:tabular-nums}
+.gif-lane-head,.gif-key-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#b5c9bc}
+#gif-time{margin-left:auto;font-variant-numeric:tabular-nums}
 #gif-markers{height:28px;position:relative;margin:3px 14px;background:#26342c;border-radius:4px}
 .gif-marker{position:absolute;top:2px;transform:translateX(-50%);padding:0;width:23px;height:24px;color:#c0deb9}
 .gif-marker[aria-pressed="true"]{background:#a5c5af;color:#07180f}

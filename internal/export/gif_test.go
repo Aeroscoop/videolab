@@ -2,6 +2,7 @@ package export
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
@@ -145,5 +146,46 @@ func TestGIFPreviewAndExport(t *testing.T) {
 	pixel := data[offset : offset+3]
 	if pixel[0] < 140 || pixel[1] > 85 || pixel[2] > 85 {
 		t.Fatalf("zoomed overlay did not cover the expected area: %v", pixel)
+	}
+}
+
+func TestGIFOnlyExportUsesOneLoop(t *testing.T) {
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("FFmpeg not installed")
+		}
+	}
+	dir := t.TempDir()
+	layer, out := filepath.Join(dir, "overlay.gif"), filepath.Join(dir, "out.mp4")
+	sampleGIF(t, layer)
+	ctx := context.Background()
+	_, err := Export(ctx, Options{Output: out, Format: "1:1", Background: "#0000FF", Scale: 80, Speed: 2,
+		GIF: &GIFLayer{GIFTransform: GIFTransform{Scale: 30}, Keyframes: []GIFKeyframe{
+			{Time: 0, Ease: "ease-in-out", GIFTransform: GIFTransform{Scale: 30, X: -20}},
+			{Time: .5, GIFTransform: GIFTransform{Scale: 30, X: 20}},
+		}}, GIFInput: layer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := Probe(ctx, "", out)
+	if err != nil || info.HasAudio || info.Duration < .59 || info.Duration > .64 {
+		t.Fatalf("want one silent GIF loop (0.6 sec), got %+v: %v", info, err)
+	}
+	for _, sample := range []struct {
+		time   string
+		x, rgb int
+	}{
+		{"0", 324, 0},   // red sprite at the first keyframe
+		{"0", 756, 2},   // transparent area shows background, not the sprite
+		{"0.5", 756, 1}, // green sprite reaches the second keyframe
+	} {
+		data, err := exec.Command("ffmpeg", "-v", "error", "-ss", sample.time, "-i", out, "-frames:v", "1",
+			"-vf", fmt.Sprintf("crop=2:2:%d:540", sample.x), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1").Output()
+		if err != nil || len(data) != 12 {
+			t.Fatalf("frame %s: %v bytes=%v", sample.time, err, len(data))
+		}
+		if data[sample.rgb] < 140 || data[(sample.rgb+1)%3] > 85 || data[(sample.rgb+2)%3] > 85 {
+			t.Fatalf("frame %s at x=%d: got %v, want primary %d", sample.time, sample.x, data[:3], sample.rgb)
+		}
 	}
 }

@@ -324,9 +324,13 @@ func (a *App) ExportMP4(settings ExportSettings) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	source, name := a.sourceFor(settings.SourceURL)
-	if source == "" {
-		return "", errors.New("importeer eerst een video")
+	var source, name string
+	// A restored project with an unlinked video is not a GIF-only project.
+	if settings.SourceURL != "" || settings.Project.Media != nil || options.GIF == nil {
+		source, name = a.sourceFor(settings.SourceURL)
+		if source == "" {
+			return "", errors.New("importeer of koppel eerst een video")
+		}
 	}
 	if options.GIF != nil {
 		// Keep the prepared input alive until ffmpeg is finished.
@@ -336,6 +340,9 @@ func (a *App) ExportMP4(settings ExportSettings) (string, error) {
 			return "", errors.New("koppel het GIF-bestand opnieuw")
 		}
 		options.GIFInput = filepath.Join(a.gifDir, "source.gif")
+		if source == "" {
+			name = filepath.Base(a.gifOriginal)
+		}
 	}
 	for _, tool := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(tool); err != nil {

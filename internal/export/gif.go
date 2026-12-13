@@ -81,13 +81,13 @@ func (l GIFLayer) animationExpr(value func(GIFTransform) float64) string {
 	}
 	return fmt.Sprintf("if(lte(t,%s),%s,%s)", f(keys[0].Time), f(value(keys[0].GIFTransform)), expr)
 }
-func (o Options) gifGraph(fps float64) string {
+func (o Options) gifGraph(fps float64, input string) string {
 	W, H := canvases[o.Format][0], canvases[o.Format][1]
 	l := o.GIF
 	s := l.animationExpr(func(v GIFTransform) float64 { return v.Scale })
 	x := l.animationExpr(func(v GIFTransform) float64 { return v.X })
 	y := l.animationExpr(func(v GIFTransform) float64 { return v.Y })
-	return fmt.Sprintf("[1:v:0]setpts=PTS-STARTPTS,fps=%s:round=up,format=rgba,scale=w='max(1,trunc(iw*min(%d/iw,%d/ih)*(%s)/100+0.5))':h='max(1,trunc(ih*min(%d/iw,%d/ih)*(%s)/100+0.5))':eval=frame:flags=neighbor[gif];[base][gif]overlay=x='(main_w-overlay_w)/2+main_w*(%s)/100':y='(main_h-overlay_h)/2+main_h*(%s)/100':format=rgb:shortest=1,format=yuv420p[out]", f(fps), W, H, s, W, H, s, x, y)
+	return fmt.Sprintf("%ssetpts=PTS-STARTPTS,fps=%s:round=up,format=rgba,scale=w='max(1,trunc(iw*min(%d/iw,%d/ih)*(%s)/100+0.5))':h='max(1,trunc(ih*min(%d/iw,%d/ih)*(%s)/100+0.5))':eval=frame:flags=neighbor[gif];[base][gif]overlay=x='(main_w-overlay_w)/2+main_w*(%s)/100':y='(main_h-overlay_h)/2+main_h*(%s)/100':format=rgb:shortest=1,format=yuv420p[out]", input, f(fps), W, H, s, W, H, s, x, y)
 }
 
 type GIFInfo struct {
