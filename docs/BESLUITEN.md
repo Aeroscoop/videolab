@@ -5,8 +5,10 @@
 - 2026-11-18 — Local Wails first; GitHub Pages and Go/WASM deferred.
 - 2026-11-18 — One video, timeline scrubbing and layout presets first; editing/export/MCP follow after local testing.
 
-## 13 december 2026 — één GIF-laag (#3)
+## 13 december 2026 — één GIF-laag (#3, concept-PR #4)
 
-- De GIF loopt door in een lus op **montagetijd**: verwijderde bronstukken tellen niet mee en sneller afspelen maakt de montage korter. Een keyframe blijft op zijn montagetijd staan als je achteraf trimt. Pauzeren of scrubben zet ook de GIF stil op die tijd.
-- Schaal is een percentage van de GIF die precies in het canvas zou passen. Horizontaal en verticaal verschuiven vanaf het midden in procenten van het canvas. Keyframes sturen alle drie de waarden. Tussen keyframes verloopt de verandering lineair; ervoor en erna blijft de eerste of laatste waarde staan.
-- Wails en FFmpeg blijven de basis: de desktop maakt transparante PNG-frames met dezelfde decoder als de export. Het bronbestand blijft intact. Het project bewaart de naam van de GIF, de schaal, positie en keyframes, maar niet het bestand. Oude projecten hebben geen GIF-laag. De gewone browserpreview kan lokaal GIF’s decoderen als de browser `ImageDecoder` ondersteunt.
+- **Tijd:** met video volgt de GIF de montagetijd. Verwijderde bronstukken tellen niet mee. Bij trimmen blijven GIF-keyframes op hun ingestelde montagetijd. Zonder video is de tijdlijn één GIF-lus; pauzeren en scrubben werken ook dan.
+- **Keyframes:** schaal is 5–500% van de in het canvas passende GIF, positie is relatief aan het canvas. Een keyframe bepaalt de overgang naar het volgende punt: lineair, ease-in, ease-out of ease-in-out. Voor het eerste en na het laatste punt blijft de dichtstbijzijnde waarde staan. Slepen vervangt het tijdveld; kopiëren, plakken en verwijderen gebruiken sneltoetsen.
+- **Preview en uitvoer:** previewzoom (50–200%) verandert alleen wat je op het scherm ziet. MP4 en GIF gebruiken de montage en keyframes, niet de previewzoom of richtzone. Een losse GIF levert één lus in MP4 op. GIF-export biedt eenmaal afspelen of eindeloos herhalen (standaard), op 15 fps en maximaal 640 px langs de lange kant, zonder geluid.
+- **Opslag:** bronbestanden blijven op schijf. Project-JSON bewaart de bewerkingen en lokale bron-ID’s; de desktop bewaart de koppeling met de oorspronkelijk gekozen bestanden. Daardoor blijven links op hetzelfde apparaat werken zonder de paden in het project op te slaan. Ontbrekende bestanden vragen om handmatig koppelen en opnieuw opslaan. Oudere projecten zonder bron-ID blijven te openen.
+- **Afgrenzing:** één bronvideo (eventueel opgeknipt) en één GIF-laag. Het direct opnemen van een sleepbeweging in de preview is niet onderdeel van deze PR.
