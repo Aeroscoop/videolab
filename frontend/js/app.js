@@ -120,7 +120,7 @@ function resetMedia(){
  url=null;
  showPlaybackState(false);
 }
-function setMedia({name,size,type},sourceURL){
+function setMedia({name,size,type,linkId},sourceURL){
  resetGIFPreview();
  if(project.media?.name!==name||(Number.isFinite(project.media.size)&&project.media.size!==size)){
   project.trimStart=0;
@@ -134,8 +134,8 @@ function setMedia({name,size,type},sourceURL){
  video.src=url;
  video.style.display="block";
  $("placeholder").hidden=true;
- project.media={name,size,type};
- notify("Media geïmporteerd");
+ project.media={name,size,type,...(linkId?{linkId}:{})};
+ notify(desktop&&!linkId?"Media geïmporteerd · koppeling bewaren is niet gelukt":"Media geïmporteerd");
  render();
 }
 $("import").addEventListener("click",async ()=>{
@@ -441,7 +441,20 @@ $("project-file").addEventListener("change",async e=>{
  try{
   const loaded=validate(JSON.parse(await file.text()));
   await activateProject(loaded);
-  const missing=[project.media?.name,project.gif?.media.name].filter(Boolean);
+  const missing=[];
+  async function restore(media,method,apply){
+   if(!media)return;
+   try{
+    if(media.linkId&&typeof desktop?.[method]==="function"){
+     const source=await desktop[method](media);
+     if(source){apply(source);return}
+    }
+   }catch{/* Leave the saved reference intact so the user can relink it. */}
+   missing.push(media.name);
+  }
+  await restore(loaded.media,"RelinkVideo",source=>setMedia(source,source.url));
+  await restore(loaded.gif?.media,"RelinkGIF",setGIF);
+  savedProject=JSON.stringify(project);
   notify(missing.length?"Project geopend — koppel opnieuw: "+missing.join(", "):"Project geopend");
  }
  catch(err){notify(err?.message??String(err))}
@@ -460,13 +473,14 @@ function setGIF(source){
  releaseBrowserGIF();
  gifSource=source;
  const keyframes=previous?.keyframes??[];
- const {name,size,type}=source;
+ const {name,size,type,linkId}=source;
  const transform=previous?Object.fromEntries(gifFields.map(k=>[k,previous[k]])):defaultGIFTransform();
- project.gif={media:{name,size,type},...transform,keyframes};
+ project.gif={media:{name,size,type,...(linkId?{linkId}:{})},...transform,keyframes};
  undoStack.length=0;
  selectedGIFKey=null;
  render();
- notify("GIF gekoppeld: "+name+(positionGIF().standalone?" · druk op ▶ of kies een plek op de tijdlijn":""));
+ const hint=desktop&&!linkId?" · koppeling bewaren is niet gelukt":positionGIF().standalone?" · druk op ▶ of kies een plek op de tijdlijn":"";
+ notify("GIF gekoppeld: "+name+hint);
 }
 async function openGIF(){
  if(!desktop){$("gif-file").click();return}

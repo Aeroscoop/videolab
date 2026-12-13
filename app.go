@@ -35,13 +35,16 @@ type App struct {
 	previewError                error
 	gifDir, gifURL, gifOriginal string
 	gifFrames                   int
+	linkMu                      sync.Mutex
+	linkFile                    string // optional override for isolated tests
 }
 
 type VideoSource struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	Type string `json:"type"`
-	URL  string `json:"url"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	Type   string `json:"type"`
+	URL    string `json:"url"`
+	LinkID string `json:"linkId,omitempty"`
 }
 
 type GIFSource struct {
@@ -118,6 +121,17 @@ func (a *App) OpenVideo() (*VideoSource, error) {
 	})
 	if err != nil || path == "" {
 		return nil, err
+	}
+	result, err := a.importVideo(path)
+	if result != nil {
+		result.LinkID, _ = a.rememberSourceLink("video", path, result.Name, result.Size)
+	}
+	return result, err
+}
+
+func (a *App) importVideo(path string) (*VideoSource, error) {
+	if a.previewError != nil {
+		return nil, fmt.Errorf("preview starten: %w", a.previewError)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -223,7 +237,11 @@ func (a *App) OpenGIF() (*GIFSource, error) {
 	if err != nil || path == "" {
 		return nil, err
 	}
-	return a.importGIF(path)
+	result, err := a.importGIF(path)
+	if result != nil {
+		result.LinkID, _ = a.rememberSourceLink("gif", path, result.Name, result.Size)
+	}
+	return result, err
 }
 
 func (a *App) importGIF(path string) (*GIFSource, error) {

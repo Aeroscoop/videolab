@@ -10,9 +10,10 @@ import (
 )
 
 type Media struct {
-	Name string `json:"name"`
-	Size int64  `json:"size,omitempty"`
-	Type string `json:"type,omitempty"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size,omitempty"`
+	Type   string `json:"type,omitempty"`
+	LinkID string `json:"linkId,omitempty"`
 }
 
 type GIF struct {
