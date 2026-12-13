@@ -320,6 +320,14 @@ func (a *App) serveGIFPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) ExportMP4(settings ExportSettings) (string, error) {
+	return a.exportComposition(settings, false, false)
+}
+
+func (a *App) ExportGIF(settings ExportSettings, loop bool) (string, error) {
+	return a.exportComposition(settings, true, loop)
+}
+
+func (a *App) exportComposition(settings ExportSettings, asGIF, loop bool) (string, error) {
 	options, err := settings.Project.ExportOptions()
 	if err != nil {
 		return "", err
@@ -346,20 +354,24 @@ func (a *App) ExportMP4(settings ExportSettings) (string, error) {
 	}
 	for _, tool := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			return "", fmt.Errorf("%s ontbreekt. Installeer FFmpeg om MP4 te exporteren", tool)
+			return "", fmt.Errorf("%s ontbreekt. Installeer FFmpeg om te exporteren", tool)
 		}
 	}
+	ext, title, displayName := ".mp4", "MP4 exporteren", "MP4-video"
+	if asGIF {
+		ext, title, displayName = ".gif", "GIF exporteren", "GIF-animatie"
+	}
 	output, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:                "MP4 exporteren",
-		DefaultFilename:      strings.TrimSuffix(name, filepath.Ext(name)) + "-export.mp4",
+		Title:                title,
+		DefaultFilename:      strings.TrimSuffix(name, filepath.Ext(name)) + "-export" + ext,
 		CanCreateDirectories: true,
-		Filters:              []runtime.FileFilter{{DisplayName: "MP4-video", Pattern: "*.mp4;*.MP4"}},
+		Filters:              []runtime.FileFilter{{DisplayName: displayName, Pattern: "*" + ext + ";*" + strings.ToUpper(ext)}},
 	})
 	if err != nil || output == "" {
 		return "", err
 	}
-	if !strings.EqualFold(filepath.Ext(output), ".mp4") {
-		return "", errors.New("gebruik een bestandsnaam die eindigt op .mp4")
+	if !strings.EqualFold(filepath.Ext(output), ext) {
+		return "", fmt.Errorf("gebruik een bestandsnaam die eindigt op %s", ext)
 	}
 	if options.GIF != nil {
 		if info, err := os.Stat(a.gifOriginal); err == nil {
@@ -369,7 +381,12 @@ func (a *App) ExportMP4(settings ExportSettings) (string, error) {
 		}
 	}
 	options.Input, options.Output = source, output
-	if _, err := export.Export(a.ctx, options); err != nil {
+	if asGIF {
+		_, err = export.ExportGIF(a.ctx, options, loop)
+	} else {
+		_, err = export.Export(a.ctx, options)
+	}
+	if err != nil {
 		return "", err
 	}
 	return filepath.Base(output), nil

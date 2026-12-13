@@ -50,3 +50,7 @@
 #gif-markers{cursor:crosshair}
 .gif-marker:not(:disabled){cursor:grab;touch-action:none}
 .gif-marker.dragging{cursor:grabbing}
+.export-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.export-controls label{font-size:12px;white-space:nowrap;display:flex;align-items:center;gap:3px}
+.topbar .actions{flex-wrap:wrap;justify-content:flex-end}
+@media (min-width:851px) and (max-width:1100px){.topbar{height:auto;min-height:64px;padding-block:6px}}

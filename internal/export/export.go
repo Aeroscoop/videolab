@@ -30,21 +30,22 @@ var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // Options describes one export. Zero Format means "4:5".
 type Options struct {
-	GIF         *GIFLayer
-	GIFInput    string
-	Input       string
-	Output      string
-	Format      string   // "4:5", "9:16", "16:9", "1:1"
-	Background  string   // "#rrggbb"
-	Scale       float64  // percent, 20..130 (as in project.js)
-	X, Y        float64  // percent of canvas, -100..100
-	TrimStart   float64  // seconds from the start of the source
-	TrimEnd     *float64 // nil includes the rest of the source
-	Clips       []Clip   // when set, supersedes single-clip trim
-	Speed       float64  // zero defaults to normal playback
-	NoOverwrite bool     // publish only if no destination exists
-	FFmpeg      string   // optional path, default "ffmpeg"
-	FFprobe     string   // optional path, default "ffprobe"
+	GIF          *GIFLayer
+	GIFInput     string
+	Input        string
+	Output       string
+	Format       string   // "4:5", "9:16", "16:9", "1:1"
+	Background   string   // "#rrggbb"
+	Scale        float64  // percent, 20..130 (as in project.js)
+	X, Y         float64  // percent of canvas, -100..100
+	TrimStart    float64  // seconds from the start of the source
+	TrimEnd      *float64 // nil includes the rest of the source
+	Clips        []Clip   // when set, supersedes single-clip trim
+	Speed        float64  // zero defaults to normal playback
+	NoOverwrite  bool     // publish only if no destination exists
+	FFmpeg       string   // optional path, default "ffmpeg"
+	FFprobe      string   // optional path, default "ffprobe"
+	renderForGIF bool
 }
 
 // Info is what the export learned about the source.
@@ -235,6 +236,9 @@ func Args(o Options, info Info, tmpOut string) ([]string, error) {
 		}
 		info.HasAudio = false
 	}
+	if o.renderForGIF {
+		info.HasAudio = false
+	}
 	audio := "0:a:0"
 	graph := layoutGraph(o, info.FPS, "[0:v:0]")
 	if len(o.Clips) > 0 {
@@ -263,6 +267,12 @@ func Args(o Options, info Info, tmpOut string) ([]string, error) {
 	} else if o.TrimEnd != nil {
 		args = append(args, "-t", f((*o.TrimEnd-o.TrimStart)/o.Speed))
 	}
+	if o.renderForGIF {
+		w, h, _ := Canvas(o.Format)
+		longest := max(w, h)
+		graph += fmt.Sprintf(";[out]fps=15,scale=%d:%d:flags=lanczos[gifrender]", w*640/longest, h*640/longest)
+		return append(args, "-filter_complex", graph, "-map", "[gifrender]", "-an", "-c:v", "ffv1", "-f", "matroska", tmpOut), nil
+	}
 	args = append(args, "-filter_complex", graph, "-map", "[out]")
 	if info.HasAudio {
 		args = append(args, "-map", audio)
@@ -280,6 +290,15 @@ func Args(o Options, info Info, tmpOut string) ([]string, error) {
 // Export renders the clip. It writes to a temporary file next to Output and
 // renames it on success, so a failed export never leaves a broken Output.
 func Export(ctx context.Context, o Options) (Info, error) {
+	return render(ctx, o, false, false)
+}
+
+// ExportGIF renders the same edited canvas as MP4, silently and with optional infinite looping.
+func ExportGIF(ctx context.Context, o Options, loop bool) (Info, error) {
+	return render(ctx, o, true, loop)
+}
+
+func render(ctx context.Context, o Options, asGIF, loop bool) (Info, error) {
 	if err := o.normalize(); err != nil {
 		return Info{}, err
 	}
@@ -336,13 +355,19 @@ func Export(ctx context.Context, o Options) (Info, error) {
 	}
 	defer os.RemoveAll(dir)
 	tmp := filepath.Join(dir, "export.mp4")
-	args, err := Args(o, info, tmp)
-	if err != nil {
-		return Info{}, err
-	}
-	cmd := exec.CommandContext(ctx, o.FFmpeg, args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return Info{}, fmt.Errorf("ffmpeg mislukt: %w: %s", err, strings.TrimSpace(string(out)))
+	if asGIF {
+		tmp = filepath.Join(dir, "export.gif")
+		if err := renderGIF(ctx, o, info, dir, tmp, loop); err != nil {
+			return Info{}, err
+		}
+	} else {
+		args, err := Args(o, info, tmp)
+		if err != nil {
+			return Info{}, err
+		}
+		if err := runFFmpeg(ctx, o.FFmpeg, args); err != nil {
+			return Info{}, err
+		}
 	}
 	if o.NoOverwrite {
 		err = os.Link(tmp, o.Output)
@@ -353,4 +378,39 @@ func Export(ctx context.Context, o Options) (Info, error) {
 		return Info{}, err
 	}
 	return info, nil
+}
+
+// A temporary lossless render keeps palette generation bounded in memory,
+// without compressing to MP4 and introducing artifacts before quantization.
+func renderGIF(ctx context.Context, o Options, info Info, dir, output string, loop bool) error {
+	frameSource, palette := filepath.Join(dir, "frames.mkv"), filepath.Join(dir, "palette.png")
+	o.renderForGIF = true
+	args, err := Args(o, info, frameSource)
+	if err != nil {
+		return err
+	}
+	if err := runFFmpeg(ctx, o.FFmpeg, args); err != nil {
+		return err
+	}
+	if err := runFFmpeg(ctx, o.FFmpeg, []string{"-hide_banner", "-v", "error", "-y", "-filter_threads", "1",
+		"-protocol_whitelist", "file,pipe", "-i", frameSource, "-vf", "palettegen=reserve_transparent=0",
+		"-frames:v", "1", "-threads", "1", "-update", "1", palette}); err != nil {
+		return err
+	}
+	loopArg := "-1" // No looping extension: play once.
+	if loop {
+		loopArg = "0" // Infinite loop.
+	}
+	return runFFmpeg(ctx, o.FFmpeg, []string{"-hide_banner", "-v", "error", "-y",
+		"-protocol_whitelist", "file,pipe", "-i", frameSource, "-protocol_whitelist", "file,pipe", "-i", palette,
+		"-filter_complex_threads", "1", "-filter_complex", "[0:v][1:v]paletteuse=dither=bayer:bayer_scale=3[out]",
+		"-map", "[out]", "-an", "-loop", loopArg, "-f", "gif", output})
+}
+
+func runFFmpeg(ctx context.Context, ffmpeg string, args []string) error {
+	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg mislukt: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }

@@ -57,16 +57,25 @@ function notify(text){$("status").textContent=text}
 function canExport(){
  return !!desktop&&!busy&&(!!url||(!project.media&&linkedGIF()))&&(!project.gif||linkedGIF());
 }
+function updateExportControls(){
+ const asGIF=$("export-format").value==="gif";
+ $("export-loop-label").hidden=!asGIF;
+ $("export-format").disabled=busy||!desktop;
+ $("export-loop").disabled=busy;
+ $("export").disabled=!canExport();
+ $("export").textContent=asGIF?"GIF exporteren":"MP4 exporteren";
+}
+$("export-format").addEventListener("change",updateExportControls);
 function setBusy(value){
  busy=value;
  $("import").disabled=value;
  $("load").disabled=value;
  $("gif-import").disabled=value||(!desktop&&!window.ImageDecoder);
  renderGIF();
- $("export").disabled=!canExport();
+ updateExportControls();
 }
 function render(){
- $("export").disabled=!canExport();
+ updateExportControls();
  stage.className="stage ratio-"+project.format.replace(":","-");
  stage.style.background=project.background;
  $("background-label").textContent=project.background;
@@ -146,11 +155,16 @@ $("file").addEventListener("change",e=>{
  setMedia(file,URL.createObjectURL(file));
 });
 $("export").addEventListener("click",async ()=>{
+ if(!canExport())return;
+ const asGIF=$("export-format").value==="gif";
+ const format=asGIF?"GIF":"MP4";
+ const loop=$("export-loop").checked;
+ const settings={sourceURL:url??"",gifURL:project.gif?gifSource?.url??"":"",project};
  setBusy(true);
- notify("MP4 exporteren…");
+ notify(format+" exporteren…");
  try{
-  const name=await desktop.ExportMP4({sourceURL:url??"",gifURL:project.gif?gifSource?.url??"":"",project});
-  notify(name?"MP4 opgeslagen: "+name:"Export geannuleerd");
+  const name=asGIF?await desktop.ExportGIF(settings,loop):await desktop.ExportMP4(settings);
+  notify(name?format+" opgeslagen: "+name:"Export geannuleerd");
  }catch(err){notify(err?.message??String(err))}
  finally{setBusy(false)}
 });

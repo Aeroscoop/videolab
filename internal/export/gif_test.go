@@ -189,3 +189,72 @@ func TestGIFOnlyExportUsesOneLoop(t *testing.T) {
 		}
 	}
 }
+
+func TestExportAnimatedGIFLoopAndComposition(t *testing.T) {
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("FFmpeg not installed")
+		}
+	}
+	dir := t.TempDir()
+	ctx := context.Background()
+	layer, clip := filepath.Join(dir, "overlay.gif"), filepath.Join(dir, "video.mp4")
+	sampleGIF(t, layer)
+	if result, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=96x96:r=10:d=2",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:v", "libx264", "-c:a", "aac", "-shortest", clip).CombinedOutput(); err != nil {
+		t.Fatalf("make source: %v %s", err, result)
+	}
+	for _, tc := range []struct {
+		name, input string
+		loop        bool
+		want        int
+	}{
+		{"standalone-loop", "", true, 0},
+		{"video-with-overlay-once", clip, false, -1},
+		{"video-only-loop", clip, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := Options{Input: tc.input, Output: filepath.Join(dir, tc.name+".gif"),
+				Format: "1:1", Background: "#0000FF", Scale: 100}
+			if tc.name != "video-only-loop" {
+				o.GIF = &GIFLayer{GIFTransform: GIFTransform{Scale: 30}, Keyframes: []GIFKeyframe{
+					{Time: 0, Ease: "ease-in-out", GIFTransform: GIFTransform{Scale: 30, X: -20}},
+					{Time: .5, GIFTransform: GIFTransform{Scale: 30, X: 20}},
+				}}
+				o.GIFInput = layer
+			}
+			if tc.input != "" {
+				o.Clips = []Clip{{Start: .1, End: .7}, {Start: 1.1, End: 1.7}}
+				o.Speed = 2
+			}
+			if _, err := ExportGIF(ctx, o, tc.loop); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Open(o.Output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			g, err := gif.DecodeAll(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g.LoopCount != tc.want || g.Config.Width != 640 || g.Config.Height != 640 || len(g.Image) < 2 {
+				t.Fatalf("unexpected GIF: loop=%d canvas=%dx%d frames=%d", g.LoopCount, g.Config.Width, g.Config.Height, len(g.Image))
+			}
+			duration := 0
+			for _, delay := range g.Delay {
+				duration += delay
+			}
+			if duration < 49 || duration > 74 {
+				t.Fatalf("want ~60 hundredths of a second, got %d", duration)
+			}
+			if o.GIF != nil {
+				r, _, b, _ := g.Image[0].At(192, 320).RGBA()
+				if r <= b {
+					t.Fatal("first keyframe red overlay missing from GIF")
+				}
+			}
+		})
+	}
+}
