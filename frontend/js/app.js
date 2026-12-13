@@ -4,6 +4,7 @@ import {guides} from "./guides.js";
 const $=id=>document.getElementById(id);
 let project=defaults(),url=null,busy=false;
 let selectedClip=0,pendingField=null,gifSource=null,gifField=null,gifFrameURL="",selectedGIFKey=null;
+let gifPreviewStart=null,gifPreviewTime=0,gifPreviewRequest=0;
 const undoStack=[];
 const desktop=window.go?.main?.App;
 let video=$("video");
@@ -91,6 +92,7 @@ function resetMedia(){
  $("play").textContent="▶";
 }
 function setMedia({name,size,type},sourceURL){
+ resetGIFPreview();
  if(project.media?.name!==name||(Number.isFinite(project.media.size)&&project.media.size!==size)){
   project.trimStart=0;
   project.trimEnd=null;
@@ -236,9 +238,38 @@ $("remove-clip").addEventListener("click",()=>{
  render();
  notify("Clip uit montage verwijderd");
 });
+function showPlaybackState(playing){
+ $("play").textContent=playing?"Ⅱ":"▶";
+ $("play").setAttribute("aria-label",playing?"Pauzeren":"Afspelen");
+}
+function resetGIFPreview(){
+ cancelAnimationFrame(gifPreviewRequest);
+ gifPreviewRequest=0;
+ gifPreviewStart=null;
+ gifPreviewTime=0;
+}
+function gifPreviewFrame(now){
+ if(gifPreviewStart===null)return;
+ gifPreviewTime=Math.max(0,(now-gifPreviewStart)/1000);
+ drawGIF();
+ gifPreviewRequest=requestAnimationFrame(gifPreviewFrame);
+}
 $("play").addEventListener("click",()=>{
  const clips=sourceClips(project,video.duration);
- if(!url||!clips.length)return;
+ if(!url||!clips.length){
+  if(!linkedGIF())return;
+  if(gifPreviewStart!==null){
+   cancelAnimationFrame(gifPreviewRequest);
+   gifPreviewRequest=0;
+   gifPreviewStart=null;
+   showPlaybackState(false);
+   return;
+  }
+  gifPreviewStart=performance.now()-gifPreviewTime*1000;
+  showPlaybackState(true);
+  gifPreviewRequest=requestAnimationFrame(gifPreviewFrame);
+  return;
+ }
  if(!video.paused){video.pause();return}
  const clip=nextClip(clips,video.currentTime)??clips[0];
  if(video.currentTime<clip.start||video.currentTime>=clip.end)video.currentTime=clip.start;
@@ -262,11 +293,13 @@ function playbackFrame(){
  requestAnimationFrame(playbackFrame);
 }
 videoLayer.addEventListener("play",()=>{
- $("play").textContent="Ⅱ";
+ showPlaybackState(true);
  requestAnimationFrame(playbackFrame);
 },true);
-videoLayer.addEventListener("pause",()=>$("play").textContent="▶",true);
+videoLayer.addEventListener("pause",()=>showPlaybackState(false),true);
 videoLayer.addEventListener("loadedmetadata",()=>{
+ resetGIFPreview();
+ showPlaybackState(!video.paused);
  const end=Math.min(project.trimEnd??video.duration,video.duration);
  if(project.clips.length){
   project.clips=project.clips
@@ -338,6 +371,7 @@ function releaseBrowserGIF(){
  for(const frame of gifSource?.frames??[])URL.revokeObjectURL(frame);
 }
 function setGIF(source){
+ resetGIFPreview();
  const previous=project.gif;
  releaseBrowserGIF();
  gifSource=source;
@@ -348,7 +382,7 @@ function setGIF(source){
  undoStack.length=0;
  selectedGIFKey=null;
  render();
- notify("GIF gekoppeld: "+name);
+ notify("GIF gekoppeld: "+name+(positionGIF().duration?"":" · druk op ▶ om af te spelen"));
 }
 async function openGIF(){
  if(!desktop){$("gif-file").click();return}
@@ -426,7 +460,12 @@ function drawGIF(clips){
  $("gif-time").textContent=trimTime(current)+" montage";
  const frame=$("gif-frame");
  if(linkedGIF()){
-  const index=gifFrameAt(gifSource.frameEnds,current);
+  const frameTime=duration?current:gifPreviewTime;
+  const index=gifFrameAt(gifSource.frameEnds,frameTime);
+  if(!duration){
+   const loopDuration=gifSource.frameEnds.at(-1);
+   $("clock").textContent=timecode(frameTime%loopDuration)+" / "+timecode(loopDuration);
+  }
   const next=gifSource.frames?.[index]??(gifSource.url+(index+1));
   if(gifFrameURL!==next){gifFrameURL=next;frame.src=next}
   frame.style.transform="translate("+transform.x+"%, "+transform.y+"%) scale("+(transform.scale/100)+")";
@@ -449,8 +488,14 @@ function renderGIF(clips=sourceClips(project,video.duration)){
  const layer=project.gif;
  const connected=linkedGIF();
  $("gif-layer").hidden=!connected;
+ $("placeholder").hidden=!!url||connected;
  $("gif-timeline").hidden=$("gif-controls").hidden=!layer;
- if(!layer)return;
+ if(!connected)resetGIFPreview();
+ if(!url||!clips.length)showPlaybackState(gifPreviewStart!==null);
+ if(!layer){
+  if(!url)$("clock").textContent="00:00 / 00:00";
+  return;
+ }
  const {current,duration}=positionGIF(clips);
  $("gif-name").textContent=(connected?"":"Niet gekoppeld: ")+layer.media.name;
  for(const id of ["gif-replace","gif-remove",...gifFields.map(n=>"gif-"+n)])$(id).disabled=busy;
