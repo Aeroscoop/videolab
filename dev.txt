@@ -1,3 +1,5 @@
-# Development commands (Linux Mint)
+# Development commands for workspace-repo (Linux Mint and Windows)
 test_linux=npm test && go test -tags webkit2_41 ./...
 start_linux=wails dev -tags webkit2_41
+test_windows=npm test; if ($LASTEXITCODE -eq 0) { go test ./... }
+start_windows=wails dev
