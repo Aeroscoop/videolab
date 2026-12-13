@@ -6,6 +6,7 @@ let project=defaults(),url=null,busy=false;
 let selectedClip=0,pendingField=null,gifSource=null,gifField=null,gifFrameURL="",selectedGIFKey=null;
 let gifPreviewStart=null,gifPreviewTime=0,gifPreviewRequest=0;
 const undoStack=[];
+let copiedGIFTransform=null;
 const desktop=window.go?.main?.App;
 let video=$("video");
 const stage=$("stage"), videoLayer=$("video-layer");
@@ -584,6 +585,8 @@ function drawGIF(clips){
  }
  const key=activeGIFKey(current);
  $("gif-remove-key").disabled=busy||!key;
+ $("gif-copy-key").disabled=busy||!duration||!key||!video.paused||gifPreviewStart!==null;
+ $("gif-paste-key").disabled=busy||!duration||!copiedGIFTransform||(!keyAt(current)&&project.gif.keyframes.length>=maxGIFKeyframes);
  $("gif-prev-key").disabled=busy||!duration||!neighboringGIFKey(-1,current,duration);
  $("gif-next-key").disabled=busy||!duration||!neighboringGIFKey(1,current,duration);
  $("gif-key-time-label").hidden=!key||!video.paused||gifPreviewStart!==null;
@@ -640,6 +643,26 @@ function addGIFKey(time,values){
  selectedGIFKey=prev?.time??rounded;
  return true;
 }
+$("gif-copy-key").addEventListener("click",()=>{
+ const {current}=positionGIF();
+ const key=activeGIFKey(current);
+ if(!key)return;
+ copiedGIFTransform=Object.fromEntries(gifFields.map(name=>[name,key[name]]));
+ drawGIF();
+ notify("Keyframe gekopieerd. Verplaats de afspeelkop en kies Plak hier.");
+});
+$("gif-paste-key").addEventListener("click",()=>{
+ const {current,duration}=positionGIF();
+ if(!copiedGIFTransform||!project.gif||!duration)return;
+ const time=Math.round(Math.min(current,86400)*1000)/1000;
+ const replaced=!!keyAt(time);
+ if(!replaced&&project.gif.keyframes.length>=maxGIFKeyframes)return;
+ pauseTimeline();
+ remember();
+ addGIFKey(time,copiedGIFTransform);
+ render();
+ notify(replaced?"Keyframe op de afspeelkop vervangen":"Keyframe geplakt op "+time.toFixed(3)+" s");
+});
 $("gif-add-key").addEventListener("click",()=>{
  const {current,duration}=positionGIF();
  if(!project.gif||!duration)return;
