@@ -3,6 +3,7 @@ import {defaultGIFTransform,gifFields,gifFrameAt,gifTransformAt,maxGIFKeyframes,
 import {guides} from "./guides.js";
 const $=id=>document.getElementById(id);
 let project=defaults(),url=null,busy=false;
+let savedProject=JSON.stringify(project);
 let selectedClip=0,pendingField=null,gifSource=null,gifField=null,gifFrameURL="",selectedGIFKey=null;
 let gifPreviewStart=null,gifPreviewTime=0,gifPreviewRequest=0;
 const undoStack=[];
@@ -70,6 +71,8 @@ function setBusy(value){
  busy=value;
  $("import").disabled=value;
  $("load").disabled=value;
+ $("new-project").disabled=value;
+ $("save").disabled=value;
  $("gif-import").disabled=value||(!desktop&&!window.ImageDecoder);
  renderGIF();
  updateExportControls();
@@ -115,7 +118,7 @@ function resetMedia(){
  previous.replaceWith(video);
  if(url?.startsWith("blob:"))URL.revokeObjectURL(url);
  url=null;
- $("play").textContent="▶";
+ showPlaybackState(false);
 }
 function setMedia({name,size,type},sourceURL){
  resetGIFPreview();
@@ -387,9 +390,48 @@ for(const [id,delta] of [["back",-5],["forward",5]])$(id).addEventListener("clic
  if(position.standalone)seekGIFTimeline(position.current+delta);
  else if(Number.isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta));
 });
+async function activateProject(next){
+ pauseTimeline();
+ if(desktop){await desktop.ClearVideo();await desktop.ClearGIF()}
+ releaseBrowserGIF();
+ gifSource=null;
+ gifFrameURL="";
+ $("gif-frame").removeAttribute("src");
+ $("gif-markers").replaceChildren();
+ resetGIFPreview();
+ selectedGIFKey=null;
+ copiedGIFTransform=null;
+ gifField=null;
+ pendingField=null;
+ selectedClip=0;
+ undoStack.length=0;
+ if(url)resetMedia();
+ project=next;
+ savedProject=JSON.stringify(project);
+ render();
+ updateClock();
+}
+async function startNewProject(){
+ if(busy)return;
+ setBusy(true);
+ try{
+  await activateProject(defaults());
+  notify("Nieuw project gestart · importeer een video of GIF");
+ }catch(err){notify(err?.message??String(err))}
+ finally{setBusy(false)}
+}
+$("new-project").addEventListener("click",()=>{
+ if(JSON.stringify(project)===savedProject)void startNewProject();
+ else $("new-project-confirm").showModal();
+});
+$("discard-project").addEventListener("click",()=>{
+ $("new-project-confirm").close();
+ void startNewProject();
+});
 $("save").addEventListener("click",()=>{
  const blob=new Blob([JSON.stringify(project,null,2)],{type:"application/json"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="videolab-project.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ savedProject=JSON.stringify(project);
  notify("Projectinstellingen opgeslagen; bewaar de bronbestanden apart");
 });
 $("load").addEventListener("click",()=>$("project-file").click());
@@ -398,17 +440,7 @@ $("project-file").addEventListener("change",async e=>{
  setBusy(true);
  try{
   const loaded=validate(JSON.parse(await file.text()));
-  if(desktop){await desktop.ClearVideo();await desktop.ClearGIF()}
-  releaseBrowserGIF();
-  gifSource=null;selectedGIFKey=null;
-  project=loaded;
-  undoStack.length=0;
-  selectedClip=0;
-  if(url)resetMedia();
-  $("placeholder").hidden=false;
-  $("scrubber").disabled=true;
-  render();
-  updateClock();
+  await activateProject(loaded);
   const missing=[project.media?.name,project.gif?.media.name].filter(Boolean);
   notify(missing.length?"Project geopend — koppel opnieuw: "+missing.join(", "):"Project geopend");
  }
