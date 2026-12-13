@@ -47,6 +47,11 @@ func TestGIFValidation(t *testing.T) {
 		t.Fatal("out-of-range GIF scale accepted")
 	}
 	layer.Scale = v.Scale
+	layer.Keyframes[0].Ease = "unknown"
+	if layer.validate() == nil {
+		t.Fatal("unknown easing accepted")
+	}
+	layer.Keyframes[0].Ease = ""
 	layer.Keyframes[1].Time = 1
 	if layer.validate() == nil {
 		t.Fatal("duplicate keyframe accepted")
@@ -94,7 +99,7 @@ func TestGIFPreviewAndExport(t *testing.T) {
 	}
 	// Keep two discontinuous source ranges at 2×: the GIF clock must still start at 0.
 	gifLayer := &GIFLayer{GIFTransform: GIFTransform{Scale: 20}, Keyframes: []GIFKeyframe{
-		{Time: 0, GIFTransform: GIFTransform{Scale: 15, X: -20}}, {Time: 1, GIFTransform: GIFTransform{Scale: 35, X: 20}},
+		{Time: 0, Ease: "ease-in-out", GIFTransform: GIFTransform{Scale: 15, X: -20}}, {Time: 1, GIFTransform: GIFTransform{Scale: 35, X: 20}},
 	}}
 	_, err = Export(ctx, Options{Input: input, Output: out, Format: "1:1", Background: "#FFFFFF", Scale: 100,
 		Clips: []Clip{{Start: .2, End: 1.2}, {Start: 1.8, End: 2.8}}, Speed: 2, GIF: gifLayer, GIFInput: layer})
@@ -112,8 +117,8 @@ func TestGIFPreviewAndExport(t *testing.T) {
 	}{
 		{"0.0", 324, 540, 0}, // red at the first keyframe
 		{"0.0", 280, 440, 2}, // transparent area still shows the blue video
-		{"0.3", 454, 540, 1}, // green in the moving overlay
-		{"0.7", 626, 540, 0}, // the first frame loops after 0.6s, even with finite GIF loop metadata
+		{"0.3", 390, 540, 1}, // eased start: the green overlay is still farther left than linear
+		{"0.7", 710, 540, 0}, // eased end: farther right, and the GIF has looped after 0.6s
 	} {
 		data, err := exec.Command("ffmpeg", "-v", "error", "-ss", sample.time, "-i", out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1").Output()
 		if err != nil || len(data) != 1080*1080*3 {

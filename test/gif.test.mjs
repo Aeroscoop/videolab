@@ -36,3 +36,17 @@ test("allows a 500% GIF layer and keyframe but rejects higher scales",()=>{
  assert.throws(()=>validateGIF({...layer,scale:501}));
  assert.throws(()=>validateGIF({...layer,keyframes:[{...layer.keyframes[0],scale:501}]}));
 });
+
+test("easing applies from the selected keyframe to the next",()=>{
+ const a={time:1,scale:20,x:-20,y:10};
+ const b={time:3,scale:100,x:20,y:-30,ease:"ease-out"};
+ for(const [ease,scale] of [["linear",40],["ease-in",25],["ease-out",55],["ease-in-out",32.5]]){
+  const layer={keyframes:[{...a,ease},b]};
+  assert.equal(gifTransformAt(layer,1.5).scale,scale);
+  assert.deepEqual(gifTransformAt(layer,1),{scale:20,x:-20,y:10});
+  assert.deepEqual(gifTransformAt(layer,3),{scale:100,x:20,y:-30});
+ }
+ const layer={media:{name:"overlay.gif"},scale:25,x:0,y:0,keyframes:[{...a,ease:"ease-in"},b]};
+ assert.deepEqual(validateGIF(JSON.parse(JSON.stringify(layer))),layer);
+ assert.throws(()=>validateGIF({...layer,keyframes:[{...a,ease:"custom"},b]}));
+});

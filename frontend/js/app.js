@@ -592,6 +592,10 @@ function drawGIF(clips){
  $("gif-key-time-label").hidden=!key||!video.paused||gifPreviewStart!==null;
  const keyTime=$("gif-key-time");
  keyTime.disabled=busy;
+ $("gif-ease-label").hidden=$("gif-key-time-label").hidden;
+ const ease=$("gif-ease");
+ ease.disabled=busy||!key;
+ if(key&&document.activeElement!==ease)ease.value=key.ease==="linear"?"":(key.ease??"");
  if(key&&document.activeElement!==keyTime)keyTime.value=key.time;
 }
 function renderGIF(clips=sourceClips(project,video.duration)){
@@ -647,7 +651,7 @@ $("gif-copy-key").addEventListener("click",()=>{
  const {current}=positionGIF();
  const key=activeGIFKey(current);
  if(!key)return;
- copiedGIFTransform=Object.fromEntries(gifFields.map(name=>[name,key[name]]));
+ copiedGIFTransform={...Object.fromEntries(gifFields.map(name=>[name,key[name]])),ease:key.ease??""};
  drawGIF();
  notify("Keyframe gekopieerd. Verplaats de afspeelkop en kies Plak hier.");
 });
@@ -692,6 +696,15 @@ function moveGIFKey(key,value){
 $("gif-key-time").addEventListener("change",event=>{
  const key=activeGIFKey(positionGIF().current);
  if(key&&!moveGIFKey(key,event.currentTarget.valueAsNumber))event.currentTarget.value=key.time;
+});
+$("gif-ease").addEventListener("change",event=>{
+ const key=activeGIFKey(positionGIF().current);
+ if(busy||!key)return;
+ remember();
+ const ease=event.currentTarget.value;
+ if(ease)key.ease=ease;
+ else delete key.ease;
+ render();
 });
 $("gif-remove-key").addEventListener("click",()=>{
  const key=activeGIFKey(positionGIF().current);

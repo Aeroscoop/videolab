@@ -22,6 +22,7 @@ type GIFTransform struct {
 }
 type GIFKeyframe struct {
 	Time float64 `json:"time"`
+	Ease string  `json:"ease,omitempty"`
 	GIFTransform
 }
 type GIFLayer struct {
@@ -45,6 +46,11 @@ func (l *GIFLayer) validate() error {
 		if !finite(k.Time) || k.Time < 0 || k.Time > 86400 || k.Time <= previous || !valid(k.GIFTransform) {
 			return errors.New("ongeldig GIF-keyframe")
 		}
+		switch k.Ease {
+		case "", "linear", "ease-in", "ease-out", "ease-in-out":
+		default:
+			return errors.New("ongeldige GIF-keyframeovergang")
+		}
 		previous = k.Time
 	}
 	return nil
@@ -61,7 +67,17 @@ func (l GIFLayer) animationExpr(value func(GIFTransform) float64) string {
 	for i := len(keys) - 2; i >= 0; i-- {
 		a, b := keys[i], keys[i+1]
 		va, vb := value(a.GIFTransform), value(b.GIFTransform)
-		expr = fmt.Sprintf("if(lt(t,%s),%s+(%s-%s)*(t-%s)/%s,%s)", f(b.Time), f(va), f(vb), f(va), f(a.Time), f(b.Time-a.Time), expr)
+		u := fmt.Sprintf("(t-%s)/%s", f(a.Time), f(b.Time-a.Time))
+		factor := u
+		switch a.Ease {
+		case "ease-in":
+			factor = fmt.Sprintf("pow(%s,2)", u)
+		case "ease-out":
+			factor = fmt.Sprintf("1-pow(1-(%s),2)", u)
+		case "ease-in-out":
+			factor = fmt.Sprintf("pow(%s,2)*(3-2*(%s))", u, u)
+		}
+		expr = fmt.Sprintf("if(lt(t,%s),%s+(%s-%s)*(%s),%s)", f(b.Time), f(va), f(vb), f(va), factor, expr)
 	}
 	return fmt.Sprintf("if(lte(t,%s),%s,%s)", f(keys[0].Time), f(value(keys[0].GIFTransform)), expr)
 }
