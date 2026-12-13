@@ -30,7 +30,8 @@ go test -tags webkit2_41 ./...
 - Import a video. Use the canvas preset, background, scale and position to frame it.
 - Scrub to a source time and use **Begin hier**, **Einde hier** or **Splits hier**. Select a clip on the timeline to trim or remove it. Choose a playback speed for the whole edit. **Ongedaan maken** or Ctrl+Z restores the previous edit.
 - **MP4 exporteren** renders the kept clips in source order. Output uses H.264 and AAC when the source contains audio.
-- Saved projects are JSON. Reopen the project and reimport the same source video to restore the edit.
+- **+ GIF importeren** adds one looping transparent GIF layer. Change scale and position in the inspector. Use **Keyframe op afspeelkop** on the GIF track, then use its markers to seek, edit the transform/time or remove a keyframe. The GIF follows the edited timeline, including after trimming and speed changes. MP4 export includes the overlay. Desktop GIF import requires FFmpeg/FFprobe; choose a GIF of at most 20 MB, 600 frames, 2048 pixels per side and 80 million pixels across all frames.
+- Saved projects are JSON. Reopen the project and reimport the original video and GIF (if used) to restore the edit.
 
 ## Platform previews
 
@@ -50,7 +51,7 @@ Build the local stdio server with Go.
 go build -o /absolute/path/videolab-mcp ./cmd/videolab-mcp
 ```
 
-Set the client's command to that executable and its arguments to `["-root", "/absolute/path/to/video-projects"]`. The server provides `validate_project`, `probe_video` and `export_mp4`. Tool paths are relative to the configured root. Export takes a saved project, a source and a new `.mp4` destination. It preserves existing files at the destination.
+Set the client's command to that executable and its arguments to `["-root", "/absolute/path/to/video-projects"]`. The server provides `validate_project`, `probe_video` and `export_mp4`. Tool paths are relative to the configured root. Export takes a saved project, a source and a new `.mp4` destination. If the saved project has a GIF layer, pass the GIF as the additional relative `gif` path. It preserves existing files at the destination.
 
 Repo: https://github.com/Aeroscoop/videolab
 

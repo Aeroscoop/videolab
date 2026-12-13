@@ -27,6 +27,7 @@ type probeInput struct {
 }
 
 type renderInput struct {
+	GIF     string `json:"gif,omitempty" jsonschema:"Path to the GIF file relative to the configured folder, required for projects with a GIF layer."`
 	Project string `json:"project" jsonschema:"Path to a VideoLab JSON project relative to the configured folder."`
 	Input   string `json:"input" jsonschema:"Path to the source video relative to the configured folder."`
 	Output  string `json:"output" jsonschema:"Path to a new MP4 file relative to the configured folder."`
@@ -190,6 +191,14 @@ func (w workspace) render(ctx context.Context, _ *mcp.CallToolRequest, in render
 	options.Input, err = w.file(in.Input)
 	if err != nil {
 		return nil, renderResult{}, err
+	}
+	if options.GIF != nil {
+		options.GIFInput, err = w.file(in.GIF)
+		if err != nil {
+			return nil, renderResult{}, fmt.Errorf("GIF: %w", err)
+		}
+	} else if in.GIF != "" {
+		return nil, renderResult{}, errors.New("this project has no GIF layer")
 	}
 	options.Output = filepath.Join(parent, filepath.Base(in.Output))
 	options.NoOverwrite = true

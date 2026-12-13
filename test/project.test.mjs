@@ -27,3 +27,14 @@ test("splitting, skipping a gap and legacy trim produce the same ordered ranges"
  assert.equal(nextClip(gapped,4),null);
  assert.throws(()=>validate({...defaults(),clips:[{start:1,end:3},{start:2,end:4}]}));
 });
+
+test("GIF layer round-trips and old projects still work",()=>{
+ const old={...defaults()};delete old.gif;
+ assert.equal(validate(old).gif,null);
+ const p={...old,gif:{media:{name:"pip.gif",size:123},scale:25,x:0,y:0,keyframes:[
+  {time:0,scale:25,x:0,y:0},{time:1,scale:40,x:20,y:-10},
+ ]}};
+ assert.deepEqual(validate(JSON.parse(JSON.stringify(p))).gif,p.gif);
+ assert.throws(()=>validate({...p,gif:{...p.gif,keyframes:[p.gif.keyframes[0],p.gif.keyframes[0]]}}));
+ assert.throws(()=>validate({...p,gif:{...p.gif,scale:201}}));
+});

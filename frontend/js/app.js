@@ -1,8 +1,9 @@
 import {defaults,validate,timecode,clipLabel,minTrimDuration,validTrim,sourceClips,splitClips,nextClip,maxClips} from "./project.js";
+import {defaultGIFTransform,gifFields,gifFrameAt,gifTransformAt,maxGIFKeyframes,montageTime,sourceTimeAtMontage} from "./gif.js";
 import {guides} from "./guides.js";
 const $=id=>document.getElementById(id);
 let project=defaults(),url=null,busy=false;
-let selectedClip=0,pendingField=null;
+let selectedClip=0,pendingField=null,gifSource=null,gifField=null,gifFrameURL="",selectedGIFKey=null;
 const undoStack=[];
 const desktop=window.go?.main?.App;
 let video=$("video");
@@ -28,6 +29,7 @@ function remember(){
 function undo(){
  if(!undoStack.length)return;
  project=undoStack.pop();
+ selectedGIFKey=null;
  selectedClip=Math.min(selectedClip,Math.max(0,project.clips.length-1));
  render();
  notify("Bewerking ongedaan gemaakt");
@@ -44,10 +46,12 @@ function setBusy(value){
  busy=value;
  $("import").disabled=value;
  $("load").disabled=value;
- $("export").disabled=value||!desktop||!url;
+ $("gif-import").disabled=value||(!desktop&&!window.ImageDecoder);
+ renderGIF();
+ $("export").disabled=value||!desktop||!url||(project.gif&&!linkedGIF());
 }
 function render(){
- $("export").disabled=busy||!desktop||!url;
+ $("export").disabled=busy||!desktop||!url||(project.gif&&!linkedGIF());
  stage.className="stage ratio-"+project.format.replace(":","-");
  stage.style.background=project.background;
  $("background-label").textContent=project.background;
@@ -72,6 +76,7 @@ function render(){
  const length=clips.reduce((total,{start,end})=>total+end-start,0)/project.speed;
  $("duration").textContent=clips.length?trimTime(length)+" montage":"00:00";
  renderTrim(clips);
+ renderGIF(clips);
 }
 function resetMedia(){
  const previous=video;
@@ -126,7 +131,7 @@ $("export").addEventListener("click",async ()=>{
  setBusy(true);
  notify("MP4 exporteren…");
  try{
-  const name=await desktop.ExportMP4({sourceURL:url,project});
+  const name=await desktop.ExportMP4({sourceURL:url,gifURL:project.gif?gifSource?.url??"":"",project});
   notify(name?"MP4 opgeslagen: "+name:"Export geannuleerd");
  }catch(err){notify(err?.message??String(err))}
  finally{setBusy(false)}
@@ -253,6 +258,7 @@ function advancePlayback(){
 function playbackFrame(){
  if(video.paused)return;
  advancePlayback();
+ drawGIF();
  requestAnimationFrame(playbackFrame);
 }
 videoLayer.addEventListener("play",()=>{
@@ -286,17 +292,20 @@ function updateClock(){
  const currentTime=duration?video.currentTime:0;
  $("clock").textContent=timecode(currentTime)+" / "+timecode(duration);
  $("scrubber").value=duration?(currentTime/duration)*100:0;
+ drawGIF();
 }
 videoLayer.addEventListener("timeupdate",()=>{
  advancePlayback();
  updateClock();
 },true);
+videoLayer.addEventListener("seeking",updateClock,true);
+videoLayer.addEventListener("seeked",updateClock,true);
 $("scrubber").addEventListener("input",e=>{if(Number.isFinite(video.duration))video.currentTime=Number(e.target.value)/100*video.duration});
 for(const [id,delta] of [["back",-5],["forward",5]])$(id).addEventListener("click",()=>{if(Number.isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta))});
 $("save").addEventListener("click",()=>{
  const blob=new Blob([JSON.stringify(project,null,2)],{type:"application/json"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="videolab-project.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
- notify("Projectinstellingen opgeslagen; videobestand apart bewaren");
+ notify("Projectinstellingen opgeslagen; bewaar de bronbestanden apart");
 });
 $("load").addEventListener("click",()=>$("project-file").click());
 $("project-file").addEventListener("change",async e=>{
@@ -304,7 +313,9 @@ $("project-file").addEventListener("change",async e=>{
  setBusy(true);
  try{
   const loaded=validate(JSON.parse(await file.text()));
-  if(desktop)await desktop.ClearVideo();
+  if(desktop){await desktop.ClearVideo();await desktop.ClearGIF()}
+  releaseBrowserGIF();
+  gifSource=null;selectedGIFKey=null;
   project=loaded;
   undoStack.length=0;
   selectedClip=0;
@@ -313,9 +324,234 @@ $("project-file").addEventListener("change",async e=>{
   $("scrubber").disabled=true;
   render();
   updateClock();
-  notify(project.media?"Project geopend — importeer "+project.media.name+" opnieuw":"Project geopend");
+  const missing=[project.media?.name,project.gif?.media.name].filter(Boolean);
+  notify(missing.length?"Project geopend — koppel opnieuw: "+missing.join(", "):"Project geopend");
  }
  catch(err){notify(err?.message??String(err))}
  finally{e.target.value="";setBusy(false)}
 });
+function linkedGIF(){
+ const media=project.gif?.media;
+ return !!(gifSource&&media&&gifSource.name===media.name&&(media.size===undefined||gifSource.size===media.size));
+}
+function releaseBrowserGIF(){
+ for(const frame of gifSource?.frames??[])URL.revokeObjectURL(frame);
+}
+function setGIF(source){
+ const previous=project.gif;
+ releaseBrowserGIF();
+ gifSource=source;
+ const keyframes=previous?.keyframes??[];
+ const {name,size,type}=source;
+ const transform=previous?Object.fromEntries(gifFields.map(k=>[k,previous[k]])):defaultGIFTransform();
+ project.gif={media:{name,size,type},...transform,keyframes};
+ undoStack.length=0;
+ selectedGIFKey=null;
+ render();
+ notify("GIF gekoppeld: "+name);
+}
+async function openGIF(){
+ if(!desktop){$("gif-file").click();return}
+ setBusy(true);
+ try{
+  const source=await desktop.OpenGIF();
+  if(source)setGIF(source);
+ }catch(err){notify(err?.message??String(err))}
+ finally{setBusy(false)}
+}
+$("gif-import").addEventListener("click",openGIF);
+$("gif-replace").addEventListener("click",openGIF);
+$("gif-import").disabled=!desktop&&!window.ImageDecoder;
+$("gif-file").addEventListener("change",async e=>{
+ const file=e.target.files[0];e.target.value="";
+ if(!file||!window.ImageDecoder)return;
+ const frames=[];
+ let decoder;
+ setBusy(true);
+ try{
+  if(file.size>20*1024*1024)throw Error("Kies een GIF van maximaal 20 MB");
+  decoder=new ImageDecoder({data:file.stream(),type:"image/gif"});
+  await decoder.tracks.ready;
+  await decoder.completed;
+  const count=decoder.tracks.selectedTrack.frameCount;
+  if(count<1||count>600)throw Error("Een GIF kan maximaal 600 frames bevatten");
+  const frameEnds=[];
+  const canvas=document.createElement("canvas");
+  const c=canvas.getContext("2d");
+  let time=0;
+  for(let i=0;i<count;i++){
+   const {image}=await decoder.decode({frameIndex:i});
+   try{
+    const w=image.displayWidth,h=image.displayHeight;
+    if(w>2048||h>2048||w*h*count>80_000_000)throw Error("GIF is te groot voor de preview");
+    canvas.width=w;canvas.height=h;
+    c.drawImage(image,0,0);
+    const png=await new Promise(resolve=>canvas.toBlob(resolve));
+    if(!png)throw Error("GIF-frame kon niet worden gemaakt");
+    frames.push(URL.createObjectURL(png));
+    const duration=(image.duration??0)/1e6;
+    time+=duration<0.02?0.1:duration;
+    frameEnds.push(time);
+   }finally{image.close()}
+  }
+  setGIF({name:file.name,size:file.size,type:"image/gif",frames,frameEnds});
+ }catch(err){
+  frames.forEach(frame=>URL.revokeObjectURL(frame));
+  notify(err?.message??String(err));
+ }finally{decoder?.close();setBusy(false)}
+});
+$("gif-remove").addEventListener("click",()=>{
+ remember();project.gif=null;selectedGIFKey=null;render();
+});
+
+function positionGIF(clips=sourceClips(project,video.duration)){
+ const duration=clips.reduce((n,clip)=>n+clip.end-clip.start,0)/project.speed;
+ const current=montageTime(clips,video.currentTime,project.speed);
+ return {duration,current:Math.min(current,duration)};
+}
+function keyAt(time){
+ if(!project.gif)return null;
+ return project.gif.keyframes.find(k=>Math.abs(k.time-time)<0.001)??null;
+}
+function activeGIFKey(current){
+ // At a cut, keeping a selected marker also lets the user edit/remove it
+ // when the source video rounds the seek to the adjacent source frame.
+ return project.gif?.keyframes.find(k=>k.time===selectedGIFKey)??keyAt(current);
+}
+function drawGIF(clips){
+ if(!project.gif)return;
+ const {current,duration}=positionGIF(clips);
+ $("gif-add-key").disabled=busy||!duration||(!keyAt(current)&&project.gif.keyframes.length>=maxGIFKeyframes);
+ const transform=gifTransformAt(project.gif,current);
+ $("gif-time").textContent=trimTime(current)+" montage";
+ const frame=$("gif-frame");
+ if(linkedGIF()){
+  const index=gifFrameAt(gifSource.frameEnds,current);
+  const next=gifSource.frames?.[index]??(gifSource.url+(index+1));
+  if(gifFrameURL!==next){gifFrameURL=next;frame.src=next}
+  frame.style.transform="translate("+transform.x+"%, "+transform.y+"%) scale("+(transform.scale/100)+")";
+ }
+ if(!gifField){
+  const values=video.paused?(activeGIFKey(current)??transform):transform;
+  for(const name of gifFields){
+   $("gif-"+name).value=values[name];
+   $("gif-"+name+"-value").textContent=Math.round(values[name])+"%";
+  }
+ }
+ const key=activeGIFKey(current);
+ $("gif-remove-key").disabled=busy||!key;
+ $("gif-key-time-label").hidden=!key||!video.paused;
+ const keyTime=$("gif-key-time");
+ keyTime.disabled=busy;
+ if(key&&document.activeElement!==keyTime)keyTime.value=key.time;
+}
+function renderGIF(clips=sourceClips(project,video.duration)){
+ const layer=project.gif;
+ const connected=linkedGIF();
+ $("gif-layer").hidden=!connected;
+ $("gif-timeline").hidden=$("gif-controls").hidden=!layer;
+ if(!layer)return;
+ const {current,duration}=positionGIF(clips);
+ $("gif-name").textContent=(connected?"":"Niet gekoppeld: ")+layer.media.name;
+ for(const id of ["gif-replace","gif-remove",...gifFields.map(n=>"gif-"+n)])$(id).disabled=busy;
+ $("gif-add-key").disabled=busy||!duration||(!keyAt(current)&&layer.keyframes.length>=maxGIFKeyframes);
+ $("gif-markers").replaceChildren(...layer.keyframes.map(k=>{
+  const button=document.createElement("button");
+  button.type="button";button.className="gif-marker";
+  button.textContent="◆";
+  button.title="Keyframe op "+k.time.toFixed(3)+" s"+(k.time>duration?" (buiten deze montage)":"");
+  button.setAttribute("aria-label",button.title);
+  button.setAttribute("aria-pressed",String(k.time===selectedGIFKey));
+  button.style.left=(duration?Math.min(1,k.time/duration)*100:0)+"%";
+  button.disabled=busy;
+  button.addEventListener("click",()=>{
+   selectedGIFKey=k.time;
+   video.pause();
+   if(duration)video.currentTime=sourceTimeAtMontage(clips,k.time,project.speed);
+   renderGIF();
+  });
+  return button;
+ }));
+ drawGIF(clips);
+}
+function addGIFKey(time,values){
+ const keys=project.gif.keyframes;
+ const rounded=Math.round(Math.min(time,86400)*1000)/1000;
+ const prev=keyAt(rounded);
+ if(prev)Object.assign(prev,values);
+ else{
+  if(keys.length>=maxGIFKeyframes)return false;
+  keys.push({time:rounded,...values});
+  keys.sort((a,b)=>a.time-b.time);
+ }
+ selectedGIFKey=prev?.time??rounded;
+ return true;
+}
+$("gif-add-key").addEventListener("click",()=>{
+ const {current}=positionGIF();
+ if(!project.gif)return;
+ video.pause();
+ remember();
+ addGIFKey(current,gifTransformAt(project.gif,current));
+ render();
+});
+$("gif-key-time").addEventListener("change",event=>{
+ const key=activeGIFKey(positionGIF().current);
+ if(!key)return;
+ const time=Math.round(event.currentTarget.valueAsNumber*1000)/1000;
+ const {duration}=positionGIF();
+ if(!Number.isFinite(time)||time<0||time>86400||project.gif.keyframes.some(k=>k!==key&&Math.abs(k.time-time)<0.001)){
+  event.currentTarget.value=key.time;
+  notify("Kies een geldige, vrije keyframetijd");
+  return;
+ }
+ if(key.time===time)return;
+ remember();
+ key.time=time;
+ project.gif.keyframes.sort((a,b)=>a.time-b.time);
+ selectedGIFKey=time;
+ if(duration)video.currentTime=sourceTimeAtMontage(sourceClips(project,video.duration),time,project.speed);
+ render();
+});
+$("gif-remove-key").addEventListener("click",()=>{
+ const key=activeGIFKey(positionGIF().current);
+ if(!key)return;
+ remember();
+ const layer=project.gif;
+ layer.keyframes=layer.keyframes.filter(k=>k!==key);
+ if(!layer.keyframes.length)for(const name of gifFields)layer[name]=key[name];
+ selectedGIFKey=null;
+ render();
+});
+for(const name of gifFields){
+ const field=$("gif-"+name);
+ field.addEventListener("input",()=>{
+  if(!project.gif)return;
+  const value=Number(field.value);
+  const {current}=positionGIF();
+  const layer=project.gif;
+  if(layer.keyframes.length>=maxGIFKeyframes&&!activeGIFKey(current)){notify("Maximaal 64 GIF-keyframes");renderGIF();return}
+  if(!gifField){remember();gifField=name;video.pause()}
+  if(layer.keyframes.length){
+   const key=activeGIFKey(current);
+   if(key)key[name]=value;
+   else addGIFKey(current,{...gifTransformAt(layer,current),[name]:value});
+  }else layer[name]=value;
+  $("gif-"+name+"-value").textContent=value+"%";
+  drawGIF();
+ });
+ field.addEventListener("change",()=>{gifField=null;render()});
+}
+function clearSelectedGIFKey(){
+ if(selectedGIFKey===null)return;
+ selectedGIFKey=null;
+ renderGIF();
+}
+videoLayer.addEventListener("play",clearSelectedGIFKey,true);
+$("scrubber").addEventListener("input",clearSelectedGIFKey);
+for(const id of ["back","forward","track","trim-start","trim-end","trim-reset","remove-clip","split","speed"]){
+ $(id).addEventListener("click",clearSelectedGIFKey,true);
+}
+$("speed").addEventListener("change",clearSelectedGIFKey);
+
 render();

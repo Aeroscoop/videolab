@@ -30,6 +30,8 @@ var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // Options describes one export. Zero Format means "4:5".
 type Options struct {
+	GIF         *GIFLayer
+	GIFInput    string
 	Input       string
 	Output      string
 	Format      string   // "4:5", "9:16", "16:9", "1:1"
@@ -70,6 +72,9 @@ func (o Options) ValidateLayout() error {
 	if o.Scale < 20 || o.Scale > 130 || o.X < -100 || o.X > 100 || o.Y < -100 || o.Y > 100 {
 		return errors.New("ongeldige schaal of positie")
 	}
+	if err := o.GIF.validate(); err != nil {
+		return err
+	}
 	return o.validateTimeline()
 }
 
@@ -91,6 +96,12 @@ func (o *Options) normalize() error {
 	}
 	if filepath.Clean(o.Input) == filepath.Clean(o.Output) {
 		return errors.New("uitvoer mag niet gelijk zijn aan invoer")
+	}
+	if (o.GIF == nil) != (o.GIFInput == "") {
+		return errors.New("koppel het GIF-bestand opnieuw")
+	}
+	if o.GIFInput != "" && filepath.Clean(o.GIFInput) == filepath.Clean(o.Output) {
+		return errors.New("uitvoer mag niet gelijk zijn aan de GIF")
 	}
 	if o.FFmpeg == "" {
 		o.FFmpeg = "ffmpeg"
@@ -130,8 +141,16 @@ func layoutGraph(o Options, fps float64, input string) string {
 	if o.Speed != 1 {
 		timing = "setpts=(PTS-STARTPTS)/" + f(o.Speed) + ","
 	}
-	return fmt.Sprintf("color=c=%s:s=%dx%d:r=%s[bg];%s%ssetsar=1,%s[v];[bg][v]overlay=x='%s':y='%s':shortest=1:eof_action=endall,format=yuv420p[out]",
-		bg, W, H, f(fps), input, timing, scale, ox, oy)
+	output := "[out]"
+	if o.GIF != nil {
+		output = "[base]"
+	}
+	graph := fmt.Sprintf("color=c=%s:s=%dx%d:r=%s[bg];%s%ssetsar=1,%s[v];[bg][v]overlay=x='%s':y='%s':shortest=1:eof_action=endall,format=yuv420p%s",
+		bg, W, H, f(fps), input, timing, scale, ox, oy, output)
+	if o.GIF != nil {
+		graph += ";" + o.gifGraph(fps)
+	}
+	return graph
 }
 
 func f(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
@@ -221,6 +240,9 @@ func Args(o Options, info Info, tmpOut string) ([]string, error) {
 		args = append(args, "-ss", f(o.TrimStart))
 	}
 	args = append(args, "-protocol_whitelist", "file,pipe", "-i", o.Input)
+	if o.GIF != nil {
+		args = append(args, "-stream_loop", "-1", "-f", "gif", "-ignore_loop", "1", "-protocol_whitelist", "file,pipe", "-i", o.GIFInput, "-filter_complex_threads", "1")
+	}
 	if o.TrimEnd != nil {
 		args = append(args, "-t", f((*o.TrimEnd-o.TrimStart)/o.Speed))
 	}
@@ -257,6 +279,18 @@ func Export(ctx context.Context, o Options) (Info, error) {
 	}
 	if output, err := os.Stat(o.Output); err == nil && os.SameFile(input, output) {
 		return Info{}, errors.New("uitvoer mag niet gelijk zijn aan invoer")
+	}
+	if o.GIF != nil {
+		gifFile, err := os.Stat(o.GIFInput)
+		if err != nil {
+			return Info{}, err
+		}
+		if output, err := os.Stat(o.Output); err == nil && os.SameFile(gifFile, output) {
+			return Info{}, errors.New("uitvoer mag niet gelijk zijn aan de GIF")
+		}
+		if _, err := ProbeGIF(ctx, o.FFprobe, o.GIFInput); err != nil {
+			return Info{}, err
+		}
 	}
 	info, err := Probe(ctx, o.FFprobe, o.Input)
 	if err != nil {

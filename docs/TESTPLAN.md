@@ -26,3 +26,13 @@ Gebruik een aparte checkout en een virtueel scherm wanneer de werkdesktop bezet 
 - Het JSON-project bewaart het montageplan. Herimport van de video is nodig.
 - De browser en WebKitGTK bepalen welke codecs kunnen worden afgespeeld.
 - Platformrichtzones zijn ontwerphulpen. Controleer de echte plaatsing op het doelapparaat.
+
+## GIF-laag (#3)
+
+1. Start VideoLab op Linux Mint. Importeer een korte video met geluid en een GIF met transparante hoeken en minstens twee verschillende frames.
+2. Kies **+ GIF importeren**. Controleer de transparantie en zet met **Keyframe op afspeelkop** twee punten. Verander schaal en positie op het tweede punt. Klik op een markering om daarnaartoe te springen, wijzig zo nodig de tijd in seconden, en test verwijderen/ongedaan maken.
+3. Scrub tussen de punten en pauzeer: de GIF moet bij dezelfde montagetijd hetzelfde frame en dezelfde positie tonen, zonder zelf door te lopen. Knip een stuk uit het midden en zet de snelheid op 2×: de GIF blijft vanaf montagetijd nul lopen en slaat geen deel van zijn eigen lus over bij de knip.
+4. Exporteer MP4. Vergelijk zichtbare GIF-frame, schaal en positie bij het begin, tussen twee keyframes en na één lus. Controleer dat het geluid er nog is. Exporteer daarna zonder GIF, en probeer annuleren in beide bestandsdialogen.
+5. Bewaar het project en open het opnieuw. Koppel beide bronbestanden; de GIF mag tot aan het opnieuw koppelen niet stilzwijgend uit de export verdwijnen. Controleer behoud van keyframes, het ongewijzigde GIF-bestand en het openen van een project van vóór deze wijziging.
+
+Automatisch: `npm test` test tijdconversie en interpolatie. `go test -tags webkit2_41 ./...` test project-JSON, de Wails-previewserver en echte FFmpeg-preview/MP4 met transparantie, audio, knippen en 2× snelheid als FFmpeg is geïnstalleerd.
