@@ -9,9 +9,9 @@ export REAL_GIT=$(command -v git)
 export REAL_GO=$(command -v go)
 export FIXTURE="$tmp/upstream.git" BUILD_LOG="$tmp/builds"
 export GOCACHE="${GOCACHE:-$(go env GOCACHE)}"
-export HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" XDG_STATE_HOME="$tmp/state"
+export HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" XDG_STATE_HOME="$tmp/state" XDG_CONFIG_HOME="$tmp/config"
 unset DISPLAY WAYLAND_DISPLAY GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-mkdir -p "$HOME/Desktop" "$tmp/bin" "$tmp/source/cmd/videolab-mcp" "$XDG_DATA_HOME/applications"
+mkdir -p "$HOME/Desktop" "$XDG_CONFIG_HOME" "$tmp/bin" "$tmp/source/cmd/videolab-mcp" "$XDG_DATA_HOME/applications"
 touch "$BUILD_LOG"
 "$REAL_GIT" init -q -b main "$tmp/source"
 "$REAL_GIT" init -q --bare "$FIXTURE"
