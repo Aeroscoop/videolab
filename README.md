@@ -2,7 +2,7 @@
 
 VideoLab is a desktop editor for turning one video and/or one GIF layer into a social-format MP4 or animated GIF. It also creates animated GIFs from complete PNG images. It runs locally with Go, Wails and FFmpeg.
 
-## Linux Mint requirements
+## Linux Mint — daily launcher
 
 - Go compatible with Wails v2, Wails CLI v2
 - `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`
@@ -10,19 +10,33 @@ VideoLab is a desktop editor for turning one video and/or one GIF layer into a s
 - Chrome or Chromium for tab recording
 - Node.js for tests
 
+Install the daily production launcher once from a checkout containing this version:
+
+```sh
+bash scripts/install-linux-launcher.sh
+~/.local/bin/videolab
+```
+
+It checks GitHub `main` on each launch, builds both desktop and MCP locally only when needed, and launches the last working release when an update fails. No GitHub Actions or release download. Your development checkout is never touched. Existing menu/desktop shortcuts using `~/.local/bin/videolab` continue to work.
+
+See [Linux installation, migration and troubleshooting](docs/STARTEN-LINUX.md).
+
+### Development mode
+
 After cloning and installing Wails, start in development mode:
 
 ```sh
 wails dev -tags webkit2_41
 ```
 
-Or run `bash start.sh`. The launcher follows Orchestrator's workflow: on a clean `main` it fetches fast-forward updates before starting Wails development mode. On other branches or with uncommitted work it leaves your checkout unchanged.
+Or run `bash start.sh`. The separate development entrypoint follows Orchestrator's workflow: on a clean `main` it fetches fast-forward updates before starting Wails development mode. On other branches or with uncommitted work it leaves your checkout unchanged.
 
 Tests:
 
 ```sh
 npm test
 go test -tags webkit2_41 ./...
+bash test/linux-launcher.test.sh
 ```
 
 ## Windows: testing a PR
