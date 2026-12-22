@@ -39,3 +39,18 @@ Gebruik een aparte checkout en een virtueel scherm wanneer de werkdesktop bezet 
 - Automated: JavaScript tests cover reorder, exact hold/fade schedule and sizing; Go/FFmpeg tests decode the exported GIF to check frame delays, colours, both loop settings and rejection of a source as destination.
 - Manual on Windows and Linux Mint: drag three PNGs from the file manager, reorder via the handles, set durations 0.5 / 0.5 / 1.5 s, and select one fade. Verify playback and scrubbing, once and looped. Export both settings and check the reported file size and actual GIF.
 - Try mixed dimensions and transparent PNGs; verify that no source changes and the first image sets the canvas. Check 640 / 1080 / 1440 px. Cancel file dialogs and export; close/reopen the PNG editor and verify the video/GIF timeline is unaffected.
+
+
+## Dagelijkse Linux-launcher (#7)
+
+- Automatisch: `bash test/linux-launcher.test.sh` gebruikt een tijdelijk HOME, echte Git-commits en Go-builds van een kleine fixture. Alleen GitHub-transport wordt vervangen door een lokale bare repo. Controleert migratie/back-ups, een vuile featurebranch, nieuwe commit, geen dubbele build, offline/fetchfout, mislukte MCP-build na geslaagde desktopbuild, oude release en tools behouden, juiste MCP-release, lock, onverwachte origin en eerste offline-installatie.
+- Op Linux Mint: voer de eenmalige migratie uit, start dagelijks via de bestaande snelkoppeling en controleer de status/commit. Test ook `--update-only` en `--offline`. Controleer de ontwikkelrepo met `git status --short --branch` voor en na.
+- Open een bestaand project inclusief bronkoppelingen, maak een PNG→GIF en een MP4, en verifieer dezelfde release via MCP. Probeer de launcher zonder netwerk en controleer dat de oude release start.
+- Geen GitHub Actions of remote bouwservice nodig.
+
+### Proef 22 december 2026 — DandyLaptop, Linux Mint 22.3
+
+- Geslaagd: volledige launcher-integratietest met lokale Git-transportfixture, inclusief terugval bij een mislukte tweede build en een vuile ontwikkelcheckout.
+- Geslaagd: echte productiebuild van main `1b86441fafa65d007c3c3358d3e676727f1cef9f`, met Go 1.27.1 en WebKitGTK 2.52.6 (API 4.1), in tijdelijke installatie onder een geïsoleerd HOME. De Git-bron was een lokale kopie van GitHub-main (de sandbox heeft geen GitHub-netwerktoegang).
+- Geslaagd: beide releasebestanden, daadwerkelijk MCP-initialize-antwoord, tweede controle zonder rebuild, desktop-bestandsvalidatie en FFmpeg/FFprobe-controle; mislukte echte netwerkfetch behield dezelfde release. Ontwikkelrepo bleef ongewijzigd.
+- Nog te doen na merge/migratie: daadwerkelijke online fetch, zichtbare desktopmeldingen, vensterstart via de echte snelkoppeling en volledige gebruikersacceptatie (bestaande JSON/bronnen, PNG→GIF en MP4-export).

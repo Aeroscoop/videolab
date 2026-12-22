@@ -1,14 +1,89 @@
 # VideoLab op Linux Mint
 
-## Vereisten
+## Dagelijkse launcher — eenmaal installeren/migreren
 
-- Go 1.25 of hoger en GTK3/WebKitGTK 4.1 voor de build. Installeer de ontwikkelbibliotheken `libgtk-3-dev` en `libwebkit2gtk-4.1-dev`.
-- Zorg voor `ffmpeg` en `ffprobe` in het zoekpad van VideoLab. FFmpeg heeft de encoders `libx264` en `aac` nodig.
-- Gebruik Chrome of Chromium voor tabbladopname. Node.js is nodig voor de JavaScript-tests.
+Vereisten: Git, Bash, Go 1.25 of hoger, GTK3 en WebKitGTK 4.1 (ontwikkelbibliotheken `libgtk-3-dev` en `libwebkit2gtk-4.1-dev`), standaard Linux-tools (`flock`, `timeout`, `tar`) en FFmpeg/FFprobe. FFmpeg moet de encoders `libx264` en `aac` hebben. Wails CLI, Chrome/Chromium en Node.js blijven nodig voor respectievelijk ontwikkelmodus, tabbladopname en JavaScript-tests; de productie-updater gebruikt rechtstreeks Go.
 
-## Productiebuild
+Voer **eenmalig** vanuit een checkout met de nieuwe scripts uit:
 
-Bouw vanuit de repo-root. De uitvoer komt in de genegeerde map `build/bin/`.
+```bash
+bash scripts/install-linux-launcher.sh
+~/.local/bin/videolab
+```
+
+De installatiestap vervangt de bestaande dagstart- en MCP-scripts atomair, maakt of migreert het menu-item en past een bestaande `videolab.desktop` op het bureaublad aan. Het bestaande icoon blijft staan. Er worden back-ups gemaakt; de huidige productierelease, projecten en bronbestanden blijven onaangetast. Ook een verse installatie werkt. Als je ontwikkelrepo nog een oude branch heeft, gebruik dan na de merge een aparte tijdelijke clone van de bijgewerkte main om het installatiescript uit te voeren; wijzig die ontwikkelrepo niet:
+
+```bash
+install_src=$(mktemp -d)
+git clone --branch main --single-branch https://github.com/Aeroscoop/videolab.git "$install_src" &&
+  bash "$install_src/scripts/install-linux-launcher.sh"
+```
+
+Die tijdelijke clone is niet nodig voor dagelijkse updates.
+
+Daarna is alleen de vaste snelkoppeling of het commando `videolab` (mits `~/.local/bin` in PATH staat) nodig. De updater:
+
+1. haalt uitsluitend GitHub `Aeroscoop/videolab` → `main` op (fetch maximaal circa 30 seconden, zonder interactieve credentialvraag);
+2. controleert de remote-URL en het commit-ID; heeft een eigen bare Git-opslag en pakt exact dat commit uit in een tijdelijke build-checkout;
+3. bouwt alleen bij een nieuw commit beide binaries, met `go build -mod=readonly` en voor de desktop de tags `production,webkit2_41`;
+4. controleert de executables, Go-entrypoints, dynamische bibliotheken en FFmpeg/FFprobe; neemt eventuele meegeleverde tools mee;
+5. activeert pas daarna een nieuwe release door de symlink `current` atomair te vervangen;
+6. bij offline/fetch-/buildfout start de vorige werkende versie. Bij een eerste start zonder werkende versie krijg je een foutmelding en kun je opnieuw starten.
+
+De updater gebruikt een lock: bij gelijktijdige starts volgt geen tweede build. Voortgang verschijnt in de terminal en (indien beschikbaar) via desktopmeldingen. Een update kan enkele minuten duren; de eerste build kan ook Go-modules moeten ophalen. Het launcher-script zelf staat vast lokaal: als de updatercode ooit wijzigt, voer het installatiescript opnieuw uit. De app-binaries worden wel automatisch bijgewerkt. Er is geen GitHub Actions-pipeline nodig.
+
+## Waar staat alles?
+
+| Pad | Doel |
+| --- | --- |
+| `~/.local/bin/videolab` | Vaste dagelijkse launcher |
+| `~/.local/bin/videolab-mcp` | MCP-launcher, gebruikt dezelfde actieve release zonder update of extra stdout |
+| `~/.local/lib/videolab/current` | Symlink naar actieve release |
+| `~/.local/lib/videolab/releases/` | Alle succesvolle releases, inclusief vorige versie en eventuele `tools/` |
+| `~/.local/lib/videolab/launcher-backup/` | Back-ups van oude launchers en snelkoppelingen |
+| `${XDG_DATA_HOME:-~/.local/share}/videolab-updater/origin.git` | Eigen Git-opslag, los van ontwikkelrepo |
+| `${XDG_STATE_HOME:-~/.local/state}/videolab-updater/update.log` | Laatste controle/build-log |
+
+Er worden geen bestaande releases of gebruikersgegevens opgeschoond. Project-JSON, instellingen, bronkoppelingen en mediabestanden blijven op dezelfde locatie. De updater maakt alleen zijn eigen tijdelijke buildmappen schoon.
+
+### Diagnose en terugval
+
+```bash
+~/.local/bin/videolab --update-only  # controleer/bouw zonder venster; exit 1 bij mislukte update
+~/.local/bin/videolab --offline      # start actieve versie zonder netwerkcontrole
+readlink -f ~/.local/lib/videolab/current
+cat ~/.local/lib/videolab/current/commit  # oudere releases hebben nog geen commit-bestand
+cat "${XDG_STATE_HOME:-$HOME/.local/state}/videolab-updater/update.log"
+```
+
+Als GitHub niet bereikbaar is of geen toestemming geeft, controleer je de verbinding en Git-credentials en start je opnieuw. Bij een buildfout: bekijk het log, controleer Go, de ontwikkelbibliotheken en FFmpeg. Een verkeerde origin wordt niet automatisch gecorrigeerd; hernoem dan uitsluitend de managed `origin.git` naar een back-up en start opnieuw (niet tijdens een update). Verander nooit je ontwikkelrepo om de dagelijkse launcher te repareren.
+
+Wil je handmatig een andere bewaarde release gebruiken, sluit VideoLab en controleer dat er geen update loopt. Kies eerst een werkende directory uit `releases/` en vervang `current` via een tijdelijke symlink:
+
+```bash
+cd ~/.local/lib/videolab
+ls releases
+# Vervang <gekozen-release> door de echte directorynaam.
+temp=$(mktemp -d .rollback.XXXXXXXX)
+ln -s "releases/<gekozen-release>" "$temp/current" && mv -Tf "$temp/current" current
+rmdir "$temp"
+~/.local/bin/videolab --offline
+```
+
+Een gewone volgende start probeert opnieuw de nieuwste main-versie te installeren. MCP-processen die al draaien blijven hun oorspronkelijke release gebruiken; nieuwe MCP-processen gebruiken de actieve release.
+
+## Ontwikkelen (ongewijzigd)
+
+Gebruik `bash start.sh` of `wails dev -tags webkit2_41` in jouw ontwikkelrepo. Alleen bij een schone lokale `main` probeert `start.sh` een fast-forward. Bij een andere branch of lokale wijzigingen blijft die checkout behouden. De dagelijkse launcher is onafhankelijk hiervan.
+
+```bash
+git status --short --branch
+npm test
+go test -mod=readonly -tags production,webkit2_41 ./...
+bash test/linux-launcher.test.sh
+```
+
+Voor een losse handmatige productiebuild vanuit de repo-root:
 
 ```bash
 mkdir -p build/bin
@@ -17,20 +92,4 @@ go build -mod=readonly -o build/bin/videolab-mcp ./cmd/videolab-mcp
 ./build/bin/videolab
 ```
 
-Maak voor dagelijks gebruik een menu-item dat naar een vaste launcher of een vast binair pad wijst. Stel `Terminal=false` in en geef `Exec` het absolute pad. De productie-app opent direct. Voor een nieuwe versie bouw je de binaries opnieuw en activeer je die via het vaste pad.
-
-De geteste installatie gebruikt `~/.local/bin/videolab` en `~/.local/bin/videolab-mcp`. Beide launchers gebruiken `~/.local/lib/videolab/current`. Die symlink wijst naar een release onder `~/.local/lib/videolab/releases`. Wanneer FFmpeg via het gebruikersaccount is geïnstalleerd, staan de benodigde binaries bij de release onder `tools/`. De launchers voegen die map toe aan hun zoekpad.
-
-Bewaar bij een update een werkende release. Zet de nieuwe desktop- en MCP-binaries samen in een nieuwe release, met eventueel dezelfde tools. Richt `current` vervolgens op de nieuwe release en herstart VideoLab. Menu- en bureaubladsnelkoppelingen blijven naar het vaste launcherpad wijzen.
-
-## Ontwikkelen met automatische Git-updates
-
-Gebruik `bash start.sh` voor de ontwikkelmodus. Dit start `wails dev -tags webkit2_41` via `scripts/start-videolab.sh`. Alleen op een schone lokale `main` probeert het script eerst een fast-forward naar `origin/main`. Het voorbeeld in [scripts/videolab.desktop.example](../scripts/videolab.desktop.example) hoort bij deze ontwikkelmodus.
-
-```bash
-git status --short --branch
-npm test
-go test -mod=readonly -tags production,webkit2_41 ./...
-```
-
-Zie het [testplan](TESTPLAN.md) en de [overdracht van 19 november](OVERDRACHT-2026-11-19.md).
+Zie [testplan](TESTPLAN.md) en [overdracht](OVERDRACHT-2026-11-19.md).
