@@ -1,3 +1,4 @@
+import {initPNGEditor} from "./png-sequence.js";
 import {defaults,validate,timecode,clipLabel,minTrimDuration,validTrim,sourceClips,splitClips,nextClip,maxClips} from "./project.js";
 import {defaultGIFTransform,gifFields,gifFrameAt,gifTransformAt,maxGIFKeyframes,montageTime,sourceTimeAtMontage} from "./gif.js";
 import {guides} from "./guides.js";
@@ -49,7 +50,7 @@ function undo(){
 }
 $("undo").addEventListener("click",undo);
 window.addEventListener("keydown",event=>{
- if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==="z"){
+ if(!document.querySelector("dialog[open]")&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==="z"){
   event.preventDefault();
   undo();
  }
@@ -74,6 +75,7 @@ function setBusy(value){
  $("new-project").disabled=value;
  $("save").disabled=value;
  $("gif-import").disabled=value||(!desktop&&!window.ImageDecoder);
+ $("png-open").disabled=value||!desktop;
  renderGIF();
  updateExportControls();
 }
@@ -815,3 +817,4 @@ for(const id of ["back","forward","track","trim-start","trim-end","trim-reset","
 $("speed").addEventListener("change",clearSelectedGIFKey);
 
 render();
+initPNGEditor(desktop,()=>!busy&&!document.querySelector("dialog[open]:not(#png-editor)"),pauseTimeline);

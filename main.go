@@ -25,6 +25,7 @@ func main() {
 		OnStartup:        func(ctx context.Context) { app.startup(ctx) },
 		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},
+		DragAndDrop:      &options.DragAndDrop{EnableFileDrop: true},
 	})
 	if err != nil {
 		println("Failed to start VideoLab:", err.Error())

@@ -32,3 +32,10 @@ Gebruik een aparte checkout en een virtueel scherm wanneer de werkdesktop bezet 
 - **Automatisch:** `npm test` voor project-JSON, tijd en interpolatie; Go-tests met FFmpeg controleren werkelijke MP4- en GIF-uitvoer, inclusief lusinstellingen. Backendtests verifiëren het opnieuw koppelen van lokale bronnen na een herstart.
 - **Chromium:** GIF-tijdlijn, schalen, zoom, slepen, overgang, exportbediening, nieuw project, stabiele bediening en heropenen met beide bronnen zijn tijdens ontwikkeling gecontroleerd. De laatste sneltoetslogica is apart in JavaScript getest.
 - **Native:** Melroy bevestigde MP4-export met alleen een GIF op Windows.
+
+
+## PNG → GIF (#5)
+
+- Automated: JavaScript tests cover reorder, exact hold/fade schedule and sizing; Go/FFmpeg tests decode the exported GIF to check frame delays, colours, both loop settings and rejection of a source as destination.
+- Manual on Windows and Linux Mint: drag three PNGs from the file manager, reorder via the handles, set durations 0.5 / 0.5 / 1.5 s, and select one fade. Verify playback and scrubbing, once and looped. Export both settings and check the reported file size and actual GIF.
+- Try mixed dimensions and transparent PNGs; verify that no source changes and the first image sets the canvas. Check 640 / 1080 / 1440 px. Cancel file dialogs and export; close/reopen the PNG editor and verify the video/GIF timeline is unaffected.

@@ -1,6 +1,6 @@
 # VideoLab
 
-VideoLab is a desktop editor for turning one video and/or one GIF layer into a social-format MP4 or animated GIF. It runs locally with Go, Wails and FFmpeg.
+VideoLab is a desktop editor for turning one video and/or one GIF layer into a social-format MP4 or animated GIF. It also creates animated GIFs from complete PNG images. It runs locally with Go, Wails and FFmpeg.
 
 ## Linux Mint requirements
 
@@ -58,6 +58,15 @@ Run `wails dev` from the fetched VideoLab checkout. FFmpeg and FFprobe must be a
 
 - **MP4**: H.264 video with AAC when the source has audio. With only a GIF, MP4 contains one silent cycle, not an instruction to repeat it.
 - **GIF**: the same edited canvas at 15 fps, up to 640 pixels on the longest side, without audio. **Eindeloos herhalen** is on by default; turn it off to play once. Works with a video, a GIF layer, or both.
+
+### PNG → GIF (#5)
+
+1. Select **PNG → GIF**, or drop multiple PNG files from your file manager onto VideoLab. **+ PNG’s toevoegen** also opens a multi-file picker.
+2. Drag the handle on each thumbnail to reorder, or use the arrow buttons. Set each image’s duration (0.1–30 s). Choose **Geen** or **Vervagen** for the transition to the following image; a fade adds 0.3 s between the full holds.
+3. Preview, scrub, choose whether to loop, and export. The file size is shown after export.
+4. Choose 640, 1080 (default), or 1440 px for the longest side. The first image determines the aspect ratio, with no upscaling beyond its original size. Other images fit without cropping, on white; transparent areas are white. Pixel-art scaling uses nearest neighbor.
+
+The PNG editor is separate from the video/GIF timeline; closing it keeps the draft for the current app session, not in the project JSON. Source PNGs remain unchanged. Up to 32 sources, each at most 20 MiB and 4096 px per side; large combinations of resolution and fades may require reducing the export size. Existing timeline GIF export stays at 640 px / 15 fps.
 
 ## Projects and source files
 
