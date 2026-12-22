@@ -35,6 +35,7 @@ type App struct {
 	previewError                error
 	gifDir, gifURL, gifOriginal string
 	gifFrames                   int
+	pngPaths                    map[string]string
 	linkMu                      sync.Mutex
 	linkFile                    string // optional override for isolated tests
 }
@@ -78,6 +79,7 @@ func (a *App) startup(ctx context.Context) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/preview/", a.servePreview)
 	mux.HandleFunc("/gif-preview/", a.serveGIFPreview)
+	mux.HandleFunc("/png-preview/", a.servePNGPreview)
 	captureFiles := http.StripPrefix("/capture/", http.FileServerFS(capture))
 	mux.HandleFunc("/capture/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'")
