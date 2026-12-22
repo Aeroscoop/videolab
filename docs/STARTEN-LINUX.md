@@ -21,6 +21,23 @@ git clone --branch main --single-branch https://github.com/Aeroscoop/videolab.gi
 
 Die tijdelijke clone is niet nodig voor dagelijkse updates.
 
+### Oude launcher herkennen (DandyLaptop, 22 december 2026)
+
+Een gemergede app-update vervangt een al geïnstalleerde launcher niet vanzelf. De oude launcher van november 2026 start rechtstreeks `~/.local/lib/videolab/current/videolab`, zonder GitHub-controle. Ook als de nieuwe code al op `main` staat, blijft die oude snelkoppeling dus dezelfde versie starten.
+
+Controleer bij twijfel eerst:
+
+```bash
+head -n 12 ~/.local/bin/videolab
+grep '^Exec=' ~/.local/share/applications/videolab.desktop
+readlink -f ~/.local/lib/videolab/current
+```
+
+Als het oude startscript nog aanwezig is, voer bovenstaande migratie eenmalig uit vanuit een checkout met de nieuwe scripts. Doe dit als gewone gebruiker in een eigen terminal als de ontwikkelassistent geen schrijfrechten in `~/.local` heeft; er is geen sudo nodig. Start vervolgens via dezelfde snelkoppeling. De app-update wordt vanaf dat moment automatisch uitgevoerd.
+
+**Gepland:** [#10 – Linux: vaste launcher automatisch vernieuwen en oude installatie herkennen](https://github.com/Aeroscoop/videolab/issues/10). Naar het voorbeeld van Orchestrator moet het vaste startpunt ook updaterwijzigingen uit de geverifieerde GitHub-main kunnen installeren, met back-up en veilige terugval. De bestaande #7-launcher kan zichzelf nog niet bijwerken; voor de oude statische launcher blijft eenmalige migratie onvermijdelijk. Dit is een vervolgopdracht en nog geen geïmplementeerde functie.
+
+
 Daarna is alleen de vaste snelkoppeling of het commando `videolab` (mits `~/.local/bin` in PATH staat) nodig. De updater:
 
 1. haalt uitsluitend GitHub `Aeroscoop/videolab` → `main` op (fetch maximaal circa 30 seconden, zonder interactieve credentialvraag);
